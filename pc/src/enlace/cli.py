@@ -116,7 +116,7 @@ def cmd_unpair(args) -> int:
     return 0
 
 
-BULB_ON, BULB_OFF, BULB_GONE = "\U000f0335", "\U000f0336", "\U000f0e4f"
+BULB_ON, BULB_OFF, BULB_GONE = "\U000f1b3e", "\U000f1b3f", "\U000f1b3f"
 
 
 def _waybar(lamp, state) -> str:

@@ -22,6 +22,7 @@ import android.service.quicksettings.TileService
 import com.enlace.app.MainActivity
 import com.enlace.app.R
 import com.enlace.app.Strings
+import com.enlace.app.Ui
 import com.enlace.app.core.Link
 import com.enlace.app.core.LinkException
 import com.enlace.app.core.Messages
@@ -224,7 +225,7 @@ class MicService : Service() {
             .setContentTitle(text)
             .setContentIntent(open)
             .setOngoing(true)
-            .setColor(0xFF88C0D0.toInt())
+            .setColor(Ui.ACCENT)
             .addAction(Notification.Action.Builder(null, Strings.MIC_TURN_OFF, stop).build())
             .build()
     }

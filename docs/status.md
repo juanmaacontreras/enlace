@@ -1,5 +1,11 @@
 # Status
 
+## The look of all his apps (2026-12-24)
+
+- Light-blue accent instead of celeste, line icons (Lucide), pill buttons, new app icon; from `~/projects/estilo`.
+  Checked with the rendered screens and the tests; not yet seen on the phone.
+- `enlace lamp status --waybar` prints the bulb of the desktop's icon font ("Estilo Icons", in the dotfiles).
+
 ## Verified without a device (2026-11-12)
 
 - PC tests, app contract tests, `tools/interop.sh --mic` (pairing, refusals, discovery, the three
