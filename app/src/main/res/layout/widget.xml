@@ -16,7 +16,7 @@
         android:layout_height="wrap_content"
         android:gravity="center"
         android:padding="12dp"
-        android:textColor="#FF8792A8"
+        android:textColor="#FF9AA4B6"
         android:textSize="13sp"
         android:visibility="gone" />
 
@@ -28,7 +28,7 @@
         android:paddingTop="2dp"
         android:paddingBottom="4dp"
         android:textAllCaps="true"
-        android:textColor="#FF88C0D0"
+        android:textColor="#FF81A1C1"
         android:textSize="10.5sp"
         android:textStyle="bold"
         android:letterSpacing="0.06" />
@@ -211,7 +211,7 @@
         android:paddingTop="2dp"
         android:paddingBottom="4dp"
         android:textAllCaps="true"
-        android:textColor="#FF88C0D0"
+        android:textColor="#FF81A1C1"
         android:textSize="10.5sp"
         android:textStyle="bold"
         android:letterSpacing="0.06" />
@@ -394,7 +394,7 @@
         android:paddingTop="2dp"
         android:paddingBottom="4dp"
         android:textAllCaps="true"
-        android:textColor="#FF88C0D0"
+        android:textColor="#FF81A1C1"
         android:textSize="10.5sp"
         android:textStyle="bold"
         android:letterSpacing="0.06" />

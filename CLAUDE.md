@@ -27,7 +27,8 @@ touch any other app's data. No accounts, no cloud, no adb (one exception:
   `app/.../modules/`. Read `docs/modules.md` before adding one. PC-only ideas are usually just
   a new entry in `~/.config/enlace/actions.toml`: no code at all.
 - UI text in Rioplatense Spanish, all in `app/.../Strings.kt`. PC notifications, code, comments
-  and commits in English. Look: Nord, from `Ui.kt`; never style a view by hand.
+  and commits in English. Look: from `Ui.kt`, never style a view by hand; it is the one of all his
+  apps, `~/projects/estilo` (`estilo sync enlace` writes `Glyphs.kt`, the colours and the app icon).
 - Design changes: rendered variants first (`tools/screens.sh` draws the real screens), he picks.
 - Signing key: `~/.config/enlace/signing/`, never in git or Drive. Losing it means reinstalling
   the app on every device. PC state (certificate, paired devices): `~/.local/state/enlace/`.
