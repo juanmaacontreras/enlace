@@ -5,7 +5,7 @@ object Strings {
     const val APP = "Enlace"
 
     const val UNLINKED_TITLE = "Vinculá este dispositivo con tu compu"
-    const val UNLINKED_STEPS = "1. En la compu abrí «Enlace: vincular dispositivo».\n2. Tocá el botón y apuntá al QR."
+    const val UNLINKED_STEPS = "1. En la compu abrí «Enlace».\n2. Tocá el botón y apuntá al QR."
     const val SCAN = "Escanear QR"
     const val SCAN_PROMPT = "Apuntá al QR de la compu"
     const val PAIRING = "Vinculando…"
