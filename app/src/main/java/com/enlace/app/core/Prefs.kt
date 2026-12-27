@@ -27,7 +27,7 @@ object Prefs {
         val p = prefs(context)
         val id = p.getString("pc_id", null) ?: return null
         return Pc(
-            id, p.getString("pc_name", "") ?: "", p.getString("pc_host", "") ?: "",
+            id, p.getString("pc_host", "") ?: "",
             p.getInt("pc_port", Protocol.PORT), p.getString("pc_fp", "") ?: "",
             p.getString("pc_token", "") ?: "",
         )
@@ -35,7 +35,7 @@ object Prefs {
 
     fun save(context: Context, pc: Pc) {
         prefs(context).edit()
-            .putString("pc_id", pc.id).putString("pc_name", pc.name)
+            .putString("pc_id", pc.id)
             .putString("pc_host", pc.host).putInt("pc_port", pc.port)
             .putString("pc_fp", pc.fingerprint).putString("pc_token", pc.token)
             .apply()

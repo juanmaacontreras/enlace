@@ -25,8 +25,8 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * The one screen. Unlinked: how to pair and a scan button. Linked: the PC's
- * name and state, then the card of each module that has something to show. It knows
+ * The one screen. Unlinked: how to pair and a scan button. Linked: the PC and
+ * its state, then the card of each module that has something to show. It knows
  * nothing about what a module does; it only asks each one for its card.
  *
  * While it is open it keeps looking for the PC by itself: there is nothing to retry by hand.
@@ -39,7 +39,8 @@ class MainActivity : Activity() {
      * back. Without its answer ([heard] false) it may be on its way out, or may never have been told.
      */
     class Leaving(val line: String, val returns: Boolean, val heard: Boolean) {
-        private val until = System.currentTimeMillis() + if (returns) 120_000 else 60_000
+        val since = System.currentTimeMillis()
+        private val until = since + if (returns) 120_000 else 60_000
         var gone = false
             private set
 
@@ -66,6 +67,7 @@ class MainActivity : Activity() {
 
     /** The PC answers. While it is being looked for it counts as there: it nearly always is, and the screen does not jump. */
     val online get() = pc == Pc.ONLINE || pc == Pc.SEARCHING
+    val there get() = pc == Pc.ONLINE  // it does, and not only for all we know
     val away get() = pc == Pc.AWAY
     val off get() = pc == Pc.OFF
     var leaving: Leaving? = null
@@ -115,9 +117,9 @@ class MainActivity : Activity() {
         network.shutdown()  // what was queued, like hanging up, still runs
     }
 
-    /** The second touch of a double one on a sheet that has just closed is not for what was under it. */
+    /** The touches that go on after closing a sheet are not for what was under it. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) deaf = Ui.justClosed
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) deaf = Ui.late()
         return deaf || super.dispatchTouchEvent(event)
     }
 
@@ -210,7 +212,7 @@ class MainActivity : Activity() {
     fun ask(header: JSONObject, onReply: (Protocol.Frame?) -> Unit) {
         if (!resumed) return  // something that was on its way when the screen was closed: there is no one to answer to
         val mine = visit
-        val there = pc == Pc.ONLINE  // if not, connect() is already at it
+        val there = there  // if not, connect() is already at it
         network.execute {
             val reply = if (!there && link == null) null else request(header)
             main.post {
@@ -242,20 +244,19 @@ class MainActivity : Activity() {
     /** What the modules show changed: some card appears or leaves. */
     fun render() {
         root.removeAllViews()
-        val linked = Prefs.pc(this)
-        if (linked == null) {
+        if (Prefs.pc(this) == null) {
             renderUnlinked()
             return
         }
         val modules = Modules.all.filter { it.name in Prefs.modules(this) }
-        root.addView(header(linked.name, if (pc == Pc.ONLINE) modules.firstNotNullOfOrNull { it.corner(this) } else null))
+        root.addView(header(if (pc == Pc.ONLINE) modules.firstNotNullOfOrNull { it.corner(this) } else null))
 
         val columns = List(if (wide) 2 else 1) { Ui.column(this) }
         for (module in modules) {
             val card = module.card(this) ?: continue
             val column = if (module.second) columns.last() else columns.first()
             // The big one fills its column when it lies beside another.
-            val fills = wide && card is Ui.Hero
+            val fills = wide && (card is Ui.Hero || card is Ui.Dial)
             column.addView(card, Ui.place(this, -1, if (fills) 0 else -2, if (fills) 1f else 0f, top = if (column.childCount == 0) 0f else GAP))
         }
         root.addView(Ui.row(this).apply {
@@ -273,7 +274,7 @@ class MainActivity : Activity() {
         }, Ui.place(this, -1, -2, top = 14f))
     }
 
-    private fun header(name: String, corner: View?) = Ui.row(this).apply {
+    private fun header(corner: View?) = Ui.row(this).apply {
         val (line, dot) = when (pc) {
             Pc.SEARCHING -> Strings.SEARCHING to R.color.muted
             Pc.ONLINE -> Strings.CONNECTED to R.color.up
@@ -284,7 +285,7 @@ class MainActivity : Activity() {
         }
         minimumHeight = Ui.dp(context, 48f)
         addView(Ui.column(context).apply {
-            addView(Ui.text(context, name, 26f, R.color.ink, bold = true))
+            addView(Ui.text(context, Strings.PC, 26f, R.color.ink, bold = true))
             addView(Ui.row(context).apply {
                 addView(View(context).apply { background = Ui.rounded(context, dot, 4f) },
                     Ui.place(context, Ui.dp(context, 8f), Ui.dp(context, 8f)))
@@ -350,7 +351,7 @@ class MainActivity : Activity() {
                 val paired = Link.pair(this, target, Modules.names)
                 Prefs.putModules(this, paired.modules)
                 paired.close()
-                Strings.PAIRED + " " + (Prefs.pc(this)?.name ?: "")
+                Strings.PAIRED
             } catch (e: LinkException) {
                 if (e.code == LinkException.BAD_PAIR_CODE) Strings.PAIR_EXPIRED else Strings.PAIR_UNREACHABLE
             }

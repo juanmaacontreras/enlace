@@ -6,7 +6,6 @@ import java.net.URLDecoder
 /** The linked PC. [token] is empty until pairing finishes. */
 data class Pc(
     val id: String,
-    val name: String,
     val host: String,
     val port: Int,
     val fingerprint: String,
@@ -17,7 +16,7 @@ data class Pc(
 class PairTarget(val pc: Pc, val code: String)
 
 object PairUri {
-    /** `enlace://pair?h=…&p=…&id=…&n=…&fp=…&c=…`, or null if it is anything else. */
+    /** `enlace://pair?h=…&p=…&id=…&fp=…&c=…`, or null if it is anything else. */
     fun parse(text: String): PairTarget? {
         val uri = try { URI(text.trim()) } catch (e: Exception) { return null }
         if (uri.scheme != "enlace" || uri.host != "pair") return null
@@ -30,6 +29,6 @@ object PairUri {
         val port = query["p"]?.toIntOrNull()
         if (host.isNullOrEmpty() || id.isNullOrEmpty() || fp.isNullOrEmpty() ||
             code.isNullOrEmpty() || port == null || port !in 1..65535) return null
-        return PairTarget(Pc(id, query["n"] ?: "PC", host, port, fp.lowercase()), code)
+        return PairTarget(Pc(id, host, port, fp.lowercase()), code)
     }
 }

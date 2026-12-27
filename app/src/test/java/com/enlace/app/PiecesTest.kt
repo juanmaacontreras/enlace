@@ -104,11 +104,12 @@ class PiecesTest {
         pass(500)
         sheet.touch(200f, 45f)  // its title
         assertTrue("nor by touching the sheet itself", sheet.isShowing)
+        pass(500)
         sheet.touch(200f, -400f)
         assertFalse("above it", sheet.isShowing)
-        assertTrue(Ui.justClosed)
+        assertTrue(Ui.late())
         pass(500)
-        assertFalse(Ui.justClosed)
+        assertFalse(Ui.late())
 
         val other = sheet { it.choice("Apagar") {} }
         pass(500)
@@ -139,11 +140,12 @@ class PiecesTest {
     @Test fun aDoubleTouchDoesNotAlsoConfirm() {
         var off = 0
         val activity = activity()
-        Ui.Sheet(activity, "arch").tiles(Triple("power", "Apagar") { Ui.Sheet(activity, "¿Apagar?").choice("Apagar") { off++ }.show() }).show()
+        Ui.Sheet(activity, Strings.PC).tiles(Triple("power", "Apagar") { Ui.Sheet(activity, "¿Apagar?").choice("Apagar") { off++ }.show() }).show()
         pass(500)
-        fun press() = ShadowDialog.getLatestDialog().window!!.decorView.named("Apagar").performClick()
-        press(); pass(100); press()
-        assertEquals(0, off)
+        fun press() = ShadowDialog.getLatestDialog().press("Apagar")
+        repeat(9) { press(); pass(100) }  // nearly a second of them, each on the "Apagar" there is by then
+        assertEquals("he was in a hurry and it turned off without being asked", 0, off)
+        repeat(9) { ShadowDialog.getLatestDialog().touch(200f, -400f); pass(100) }
         assertTrue("the question is still there", ShadowDialog.getLatestDialog().isShowing)
         pass(500); press(); press()
         assertEquals("and answered once", 1, off)
@@ -187,25 +189,54 @@ class PiecesTest {
     private fun withBulb(test: (ActivityController<MainActivity>, FakeBulb) -> Unit) {
         FakeBulb(BULB.toByteArray(), Bulb.PORT).use { bulb ->
             Home.pretend = true
-            Prefs.save(context, Pc("a", "arch", "127.0.0.1", 1, "ff", "token"))
+            Prefs.save(context, Pc("a", "127.0.0.1", 1, "ff", "token"))
             Prefs.putModules(context, setOf("lamp", "power"))
             Lamp.learn(context, JSONObject("""{"id":"b","key":"$BULB","ip":"127.0.0.1","version":3.5}"""))
             test(Robolectric.buildActivity(MainActivity::class.java).setup(), bulb)
         }
     }
 
-    @Test fun aSceneIsShownOnceItIsDone() = withBulb { screen, bulb ->
-        fun shows(text: String): Boolean {
-            repeat(60) {
-                val found = ArrayList<View>().also { screen.get().window.decorView.findViewsWithText(it, text, View.FIND_VIEWS_WITH_TEXT) }
-                if (found.isNotEmpty()) return true
-                Thread.sleep(50); pass(50)
-            }
-            return false
+    private fun ActivityController<MainActivity>.has(text: String) =
+        ArrayList<View>().also { get().window.decorView.findViewsWithText(it, text, View.FIND_VIEWS_WITH_TEXT) }.isNotEmpty()
+
+    private fun ActivityController<MainActivity>.shows(text: String): Boolean {
+        repeat(60) {
+            if (has(text)) return true
+            Thread.sleep(50); pass(50)
         }
-        assertTrue(shows(Strings.PC_OFF) && shows(Strings.percent(60)))  // that settled, nothing else draws it again
+        return false
+    }
+
+    @Test fun turningItOnAsksFirst() = withBulb { screen, _ ->
+        Prefs.putJson(context, "wake", JSONObject("""{"mac":"aa:bb:cc:dd:ee:ff","broadcast":"","wakes":true}"""))
+        fun touch() = screen.get().window.decorView.named(Strings.POWER_WAKE).performClick()
+        fun answer(label: String) = ShadowDialog.getLatestDialog().press(label)
+        assertTrue(screen.shows(Strings.POWER_ON))
+        assertTrue(screen.has(Strings.PC))
+        touch(); touch(); answer(Strings.POWER_ON)  // three touches in a row: the last is on the question that has just come up
+        assertFalse("it turned on without being asked", screen.has(Strings.POWER_WAKING))
+        pass(500); answer(Strings.CANCEL)
+        assertFalse(ShadowDialog.getLatestDialog().isShowing)
+        assertFalse(screen.has(Strings.POWER_WAKING))
+        pass(500); touch(); pass(500); answer(Strings.POWER_ON); answer(Strings.POWER_ON)
+        assertTrue(screen.has(Strings.POWER_WAKING))
+        screen.pause().resume()  // he looks at something else and comes back
+        assertTrue("it forgot that it was turning on", screen.shows(Strings.POWER_WAKING))
+        assertFalse(screen.has(Strings.POWER_ON))
+        screen.pause().stop().destroy()
+    }
+
+    @Test fun theRingIsNeverFullBeforeItIsDone() {
+        assertEquals(0f, Ui.filled(-5_000, 30_000), 0f)  // the clock of the device was put back
+        assertEquals(0f, Ui.filled(0, 30_000), 0f)
+        assertEquals(0.86f, Ui.filled(30_000, 30_000), 0.01f)
+        assertTrue(Ui.filled(90_000, 30_000) < 1f)
+    }
+
+    @Test fun aSceneIsShownOnceItIsDone() = withBulb { screen, bulb ->
+        assertTrue(screen.shows(Strings.PC_OFF) && screen.shows(Strings.percent(60)))  // that settled, nothing else draws it again
         screen.get().window.decorView.named(Strings.LAMP_NIGHT).performClick()
-        assertTrue("the light changed and the screen did not say so", shows(Strings.percent(15)))
+        assertTrue("the light changed and the screen did not say so", screen.shows(Strings.percent(15)))
         assertEquals(1, bulb.written.size)
         screen.pause().stop().destroy()
     }
@@ -222,7 +253,7 @@ class PiecesTest {
     private fun activity(): Activity = Robolectric.buildActivity(Activity::class.java).apply { get().setTheme(R.style.Theme_Enlace) }.setup().get()
 
     private fun sheet(fill: (Ui.Sheet) -> Ui.Sheet): Dialog {
-        fill(Ui.Sheet(activity(), "arch")).show()
+        fill(Ui.Sheet(activity(), Strings.PC)).show()
         shadowOf(Looper.getMainLooper()).idle()
         return ShadowDialog.getLatestDialog()
     }
@@ -230,6 +261,14 @@ class PiecesTest {
     private val Dialog.height get() = window!!.decorView.height
 
     private fun Dialog.touch(x: Float, y: Float) = drag(x, y, y, 50)
+
+    /** A finger in the middle of what is called [label]. */
+    private fun Dialog.press(label: String) {
+        shadowOf(Looper.getMainLooper()).idle()
+        val place = IntArray(2).also { window!!.decorView.named(label).getLocationInWindow(it) }
+        val view = window!!.decorView.named(label)
+        touch(place[0] + view.width / 2f, place[1] + view.height / 2f)
+    }
 
     private fun Dialog.drag(x: Float, from: Float, to: Float, millis: Long) {
         val start = SystemClock.uptimeMillis()
@@ -292,7 +331,7 @@ class PiecesTest {
 
     @Test fun unlinkingForgetsTheBulbAndThePcButNotWhoThisIs() {
         val id = Prefs.deviceId(context)
-        Prefs.save(context, Pc("a", "arch", "192.168.0.38", 47800, "ff", "token"))
+        Prefs.save(context, Pc("a", "192.168.0.38", 47800, "ff", "token"))
         Lamp.learn(context, JSONObject("""{"id":"b","key":"k","ip":"192.168.0.50","version":3.5}"""))
         assertTrue(Lamp.known(context))
         Prefs.unlink(context)

@@ -210,7 +210,7 @@ class MicService : Service() {
 
             resting = false
             setState(State.ON)
-            notifyOngoing(Strings.MIC_ON + "  ·  " + opened.pc.name)
+            notifyOngoing(Strings.MIC_ON)
             onStreaming()
             thread(name = "enlace-mic-listen") { listen(opened) }
 

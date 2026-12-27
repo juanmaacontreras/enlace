@@ -85,7 +85,6 @@ class ContractTest {
         assertEquals(case.getString("host"), target.pc.host)
         assertEquals(case.getInt("port"), target.pc.port)
         assertEquals(case.getString("id"), target.pc.id)
-        assertEquals(case.getString("name"), target.pc.name)
         assertEquals(case.getString("fingerprint"), target.pc.fingerprint)
         assertEquals(case.getString("code"), target.code)
         assertNull(PairUri.parse("https://example.com/?h=1"))

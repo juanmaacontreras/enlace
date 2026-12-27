@@ -10,6 +10,7 @@ import com.enlace.app.core.Messages
 import com.enlace.app.core.Module
 import com.enlace.app.core.Prefs
 import com.enlace.app.modules.mic.MicService
+import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -24,6 +25,9 @@ object PowerModule : Module {
     override val name = "power"
     private const val WAKE = "wake"
     private const val PATIENCE = 90_000L  // from the packet to a session with the service running
+    private const val WAKES = 30_000L  // what it usually takes, and what going off and coming back do
+    private const val GOES = 8_000L
+    private const val RETURNS = 45_000L
     private const val AGAIN = 4_000L
     @Volatile private var askedAt = 0L
 
@@ -32,38 +36,39 @@ object PowerModule : Module {
 
     /** With the PC off this is what the screen is about: turning it on. While it goes off it says so, in the same place. */
     override fun card(activity: MainActivity): View? {
-        val hero = Ui.Hero(activity, "power")
+        val dial = Ui.Dial(activity, "power")
         activity.leaving?.let {
-            hero.show(if (it.returns) Strings.POWER_RESTARTING else Strings.POWER_TURNING_OFF, "", false)
-            return hero
+            if (it.returns) dial.busy(Strings.POWER_RESTARTING, "", it.since, RETURNS)
+            else dial.busy(Strings.POWER_TURNING_OFF, "", it.since, GOES)
+            return dial
         }
         if (!activity.off) return null
         val way = Prefs.json(activity, WAKE)
         if (way == null) {  // linked before it could, and never seen on since
-            hero.show(Strings.POWER_UNKNOWN, Strings.POWER_UNKNOWN_ABOUT, false)
-            return hero
+            dial.idle(Strings.POWER_UNKNOWN, Strings.POWER_UNKNOWN_ABOUT)
+            return dial
         }
         if (!way.optBoolean("wakes")) return null
         fun show() {
-            val waited = System.currentTimeMillis() - askedAt
-            when {
-                askedAt == 0L -> hero.show(Strings.POWER_WAKE, "", true)
-                waited < PATIENCE -> hero.show(Strings.POWER_WAKING, Strings.POWER_WAKING_ABOUT, false)
-                else -> hero.show(Strings.POWER_WAKE, Strings.POWER_NO_ANSWER, true)
+            if (waking) dial.busy(Strings.POWER_WAKING, Strings.POWER_WAKING_ABOUT, askedAt, WAKES)
+            else dial.ready(Strings.POWER_ON, if (askedAt == 0L) "" else Strings.POWER_NO_ANSWER, Strings.POWER_WAKE) {
+                Ui.Sheet(activity, Strings.powerConfirm(Strings.POWER_ON)).choice(Strings.POWER_ON) { turnOn(activity, way) }.show()
             }
         }
         show()
-        if (askedAt != 0L) hero.postDelayed(::show, maxOf(0, askedAt + PATIENCE - System.currentTimeMillis()))
-        hero.setOnClickListener {
-            if (System.currentTimeMillis() - askedAt < PATIENCE) return@setOnClickListener  // already at it
-            val mine = System.currentTimeMillis()
-            askedAt = mine
-            show()
-            activity.hurry(PATIENCE)
-            hero.postDelayed(::show, PATIENCE)
-            thread(name = "enlace-wake") { wake(way.optString("mac"), way.optString("broadcast"), mine) }
-        }
-        return hero
+        if (waking) dial.postDelayed(::show, askedAt + PATIENCE - System.currentTimeMillis())
+        return dial
+    }
+
+    private val waking get() = System.currentTimeMillis() - askedAt < PATIENCE
+
+    private fun turnOn(activity: MainActivity, way: JSONObject) {
+        if (waking || activity.there) return  // it came on by itself while this was being asked
+        val mine = System.currentTimeMillis()
+        askedAt = mine
+        activity.render()  // not only this card: another may have taken its place meanwhile
+        activity.hurry(PATIENCE)
+        thread(name = "enlace-wake") { wake(way.optString("mac"), way.optString("broadcast"), mine) }
     }
 
     override fun open(activity: MainActivity) {
@@ -80,7 +85,7 @@ object PowerModule : Module {
     }
 
     private fun menu(activity: MainActivity) {
-        Ui.Sheet(activity, Prefs.pc(activity)?.name ?: Strings.POWER).tiles(
+        Ui.Sheet(activity, Strings.PC).tiles(
             Triple("lock", Strings.POWER_LOCK) { lock(activity) },
             Triple("restart", Strings.POWER_RESTART) { confirm(activity, "restart", Strings.POWER_RESTART) },
             Triple("power", Strings.POWER_OFF) { confirm(activity, "off", Strings.POWER_OFF) },

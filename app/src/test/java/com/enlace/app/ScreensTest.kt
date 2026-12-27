@@ -74,7 +74,7 @@ class ScreensTest {
         val link = paired ?: Link.connect(PairUri.parse(uri)!!.pc, Device("screens", "Redmi Note 11"),
             Modules.names, pair = PairUri.parse(uri)!!.code).also { it.close(); paired = it }
         context.getSharedPreferences("enlace", Context.MODE_PRIVATE).edit().putString("device_id", "screens").commit()
-        Prefs.save(context, link.pc.copy(name = "arch"))
+        Prefs.save(context, link.pc)
         Lamp.learn(context, JSONObject("""{"id":"b","key":"$BULB","ip":"127.0.0.1","version":3.5}"""))
         val linked = open(30)
         save("2-vinculado", linked.window.decorView)
@@ -104,13 +104,22 @@ class ScreensTest {
         set("state", MicService.State.OFF)
 
         // The PC is off, and two things shared since wait for it.
-        Prefs.save(context, link.pc.copy(name = "arch", host = "192.0.2.77", id = "not-here"))
+        Prefs.save(context, link.pc.copy(host = "192.0.2.77", id = "not-here"))
         Prefs.putJson(context, "wake", JSONObject("""{"mac":"aa:bb:cc:dd:ee:ff","broadcast":"","wakes":true}"""))
         for (text in listOf("https://campus.example/tp3", "apunte")) {
             val file = File.createTempFile("item", null, context.cacheDir).apply { writeText(text) }
             Outbox.add(context, file, "text/plain", null)
         }
-        save("7-compu-apagada", open(25).window.decorView)
+        val off = open(25)
+        save("7-compu-apagada", off.window.decorView)
+        press(off.window.decorView, Strings.POWER_WAKE)
+        saveSheet(off, width, height, "$name-11-prender.png")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        ShadowDialog.getLatestDialog().window!!.decorView.let { sheet ->
+            ArrayList<View>().also { sheet.findViewsWithText(it, Strings.POWER_ON, View.FIND_VIEWS_WITH_TEXT) }.last().performClick()
+        }
+        Thread.sleep(6000)
+        save("12-prendiendo", off.window.decorView)
         close()
     }
 

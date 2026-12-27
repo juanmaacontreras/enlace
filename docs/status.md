@@ -1,5 +1,17 @@
 # Status
 
+## The button that turns it on (2026-12-27, night)
+
+**Confirmed on his phone:** he shut the PC down from Windows and turned it on with the app. Then: "no me gusta el botón de
+encendido, porque es el mismo del micrófono", and it did not ask. Both were the same piece (`Ui.Hero`) in the same place, so
+it was also easy to turn it on by mistake. Of three drawings he took the first one (the others: a slider, a line with a button).
+
+- `Ui.Dial`: a round button, not a card, that asks before turning on, as turning off does. Only the circle takes touches.
+- While it turns on, off or restarts, a ring fills with the time, ever slower: it is an estimate, and never full before it is so.
+- **Found while trying it, in v34 too:** five or more quick touches on "Apagar" also landed on the "Apagar" that confirms
+  it, and turned the PC off. Of touches in a row a sheet now takes none until they stop.
+- The PC is "La compu" everywhere. Its host name, "arch", was the title of the screen: "queda feo".
+
 ## Turning the PC off and on, and quick touches (2026-12-27, later)
 
 He tried the power menu: "para salir de ahí tengo que tocar sí o sí el botón de atrás". And asked for more: "no podemos
@@ -29,8 +41,7 @@ a PC that does not obey, one that hangs up just before the order; the microphone
 app, 19 touches 0.55 to 1.3 s apart, with the app and the PC agreeing at the end; the light, its tile and its widget
 against the pretend bulb of the tests (`FakeBulb`), also with the PC gone; thousands of random touches 25 ms apart with
 the PC coming and going (`monkey -p com.enlace.app --throttle 25`: worth repeating after touching the screen's code).
-**Not checked:** the real PC off and on (it would have closed the session that was working), and any of it on his
-devices.
+**Not checked:** turning the real PC off from the app, and the rest of it on his devices.
 
 ## Redesign by what he uses (2026-12-27)
 
@@ -64,8 +75,7 @@ card: a build numbered 2 became v27 by itself, also the first time, when Android
 Bitácora and Atril, renumbered the same way, got to the system's installer; Cerebro only opens (its releases need his
 Google account). **Not checked on his devices:** any of it. In particular:
 
-- "Prender la compu": the network card is set (`nmcli … wake-on-lan magic`, in the dotfiles' `bootstrap`), but the BIOS
-  may cut its power while off: ErP disabled and wake-on-LAN / "Power On By PCI-E" enabled (Gigabyte A520M K V2).
+- "Prender la compu": it works since (above). The network card is set by the dotfiles' `bootstrap` (`nmcli … wake-on-lan magic`).
 - The widget on HyperOS and One UI; if the one that was there took the new shape by itself.
 - Lock and shut down from the phone: the commands were not run, not to turn his PC off.
 
