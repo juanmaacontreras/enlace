@@ -6,7 +6,7 @@ https://claude.ai/artifact/PHQmVerxfbkkCipzxGaF2d
 **Does:** pairing by QR (once per device); `mic` (the device's microphone becomes a capture device on the PC: the
 main use from the phone); `lamp` (the bulb's level; the app talks to the bulb itself, so it works with the PC off);
 `sound` (the PC's volume and what is playing); `power` (lock, restart, shut down, and turn on by wake-on-LAN); `share`
-(Compartir → A la compu: text and images land in the PC clipboard, other files in ~/Downloads; away from home it waits
+(Compartir → Enviar a la PC: text and images land in the PC clipboard, other files in ~/Downloads; away from home it waits
 on the device); `inbox` (`enlace send <files> | --text | --clipboard` queues things the app fetches when it opens);
 `actions` (extra buttons that run commands listed on the PC). A home-screen widget and quick-settings tiles.
 On the PC: `enlace lamp` (Tuya Wi-Fi bulbs, `pc/src/enlace/lamps.py`; `lamp signal` pulses it as a notice),
@@ -22,7 +22,7 @@ exception: `enlace lamp link` logs in to Smart Life once for the bulbs' keys).
   about features. A feature is one file in `pc/src/enlace/modules/` plus one package in
   `app/.../modules/`. Read `docs/modules.md` before adding one. PC-only ideas are usually just
   a new entry in `~/.config/enlace/actions.toml`: no code at all.
-- UI text in Rioplatense Spanish, all in `app/.../Strings.kt`. PC notifications, code, comments
+- UI text in Rioplatense Spanish, in a product's voice ("PC", never "compu"), all in `app/.../Strings.kt`. PC notifications, code, comments
   and commits in English. Look: from `Ui.kt`, never style a view by hand; it is the one of all his
   apps, `~/projects/estilo` (`estilo sync enlace` writes `Glyphs.kt`, `UpdateCard.java`, the colours and the app icon).
 - Design changes: rendered variants first (`tools/screens.sh` draws the real screens), he picks.

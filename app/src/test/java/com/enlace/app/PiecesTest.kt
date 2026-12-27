@@ -140,7 +140,7 @@ class PiecesTest {
     @Test fun aDoubleTouchDoesNotAlsoConfirm() {
         var off = 0
         val activity = activity()
-        Ui.Sheet(activity, Strings.PC).tiles(Triple("power", "Apagar") { Ui.Sheet(activity, "¿Apagar?").choice("Apagar") { off++ }.show() }).show()
+        Ui.Sheet(activity, Strings.POWER_MENU).tiles(Triple("power", "Apagar") { Ui.Sheet(activity, "¿Apagar?").choice("Apagar") { off++ }.show() }).show()
         pass(500)
         fun press() = ShadowDialog.getLatestDialog().press("Apagar")
         repeat(9) { press(); pass(100) }  // nearly a second of them, each on the "Apagar" there is by then
@@ -212,7 +212,7 @@ class PiecesTest {
         fun touch() = screen.get().window.decorView.named(Strings.POWER_WAKE).performClick()
         fun answer(label: String) = ShadowDialog.getLatestDialog().press(label)
         assertTrue(screen.shows(Strings.POWER_ON))
-        assertTrue(screen.has(Strings.PC))
+        assertTrue(screen.has(Strings.PC_OFF))
         touch(); touch(); answer(Strings.POWER_ON)  // three touches in a row: the last is on the question that has just come up
         assertFalse("it turned on without being asked", screen.has(Strings.POWER_WAKING))
         pass(500); answer(Strings.CANCEL)
@@ -253,7 +253,7 @@ class PiecesTest {
     private fun activity(): Activity = Robolectric.buildActivity(Activity::class.java).apply { get().setTheme(R.style.Theme_Enlace) }.setup().get()
 
     private fun sheet(fill: (Ui.Sheet) -> Ui.Sheet): Dialog {
-        fill(Ui.Sheet(activity(), Strings.PC)).show()
+        fill(Ui.Sheet(activity(), Strings.POWER_MENU)).show()
         shadowOf(Looper.getMainLooper()).idle()
         return ShadowDialog.getLatestDialog()
     }
@@ -322,7 +322,7 @@ class PiecesTest {
         val holder = FrameLayout(context)
         val view = ActionsWidget.views(context).apply(context, holder)
         fun text(id: Int) = view.findViewById<android.widget.TextView>(id).text.toString()
-        assertEquals("no", text(R.id.light_value))
+        assertEquals(Strings.percent(0), text(R.id.light_value))
         assertEquals(Strings.percent(70), text(R.id.sound_value))
         assertEquals(View.VISIBLE, view.findViewById<View>(R.id.mic_off).visibility)
         assertEquals(View.GONE, view.findViewById<View>(R.id.mic_on).visibility)

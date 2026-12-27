@@ -2,12 +2,10 @@
 <resources>
     <!-- Only what the manifest needs; the rest of the text is in Strings.kt. -->
     <string name="app_name">Enlace</string>
-    <string name="mic_tile">Mic a la compu</string>
+    <string name="mic_tile">Micrófono para PC</string>
     <string name="mic_shortcut">Micrófono</string>
     <string name="lamp_tile">Luz</string>
-    <string name="share_target">A la compu</string>
-    <string name="share_text">Enviar a la compu</string>
+    <string name="share_target">Enviar a la PC</string>
     <string name="widget_label">Micrófono, luz y volumen</string>
-    <string name="widget_on">Prendido</string>
-    <string name="widget_off">Mic</string>
+    <string name="widget_on">Encendido</string>
 </resources>

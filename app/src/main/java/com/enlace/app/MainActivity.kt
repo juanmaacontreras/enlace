@@ -25,8 +25,8 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * The one screen. Unlinked: how to pair and a scan button. Linked: the PC and
- * its state, then the card of each module that has something to show. It knows
+ * The one screen. Unlinked: how to pair and a scan button. Linked: the state
+ * of the PC, then the card of each module that has something to show. It knows
  * nothing about what a module does; it only asks each one for its card.
  *
  * While it is open it keeps looking for the PC by itself: there is nothing to retry by hand.
@@ -285,7 +285,7 @@ class MainActivity : Activity() {
         }
         minimumHeight = Ui.dp(context, 48f)
         addView(Ui.column(context).apply {
-            addView(Ui.text(context, Strings.PC, 26f, R.color.ink, bold = true))
+            addView(Ui.text(context, Strings.APP, 26f, R.color.ink, bold = true))
             addView(Ui.row(context).apply {
                 addView(View(context).apply { background = Ui.rounded(context, dot, 4f) },
                     Ui.place(context, Ui.dp(context, 8f), Ui.dp(context, 8f)))

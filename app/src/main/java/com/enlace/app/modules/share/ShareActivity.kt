@@ -10,8 +10,8 @@ import com.enlace.app.Strings
 import kotlin.concurrent.thread
 
 /**
- * Invisible. What the system opens for "Compartir → A la compu" and for the
- * "Enviar a la compu" entry in the text-selection menu. Stays alive until the
+ * Invisible. What the system opens for "Compartir → Enviar a la PC" and for the
+ * entry of the same name in the text-selection menu. Stays alive until the
  * send finishes, says how it went, and leaves.
  */
 class ShareActivity : Activity() {
