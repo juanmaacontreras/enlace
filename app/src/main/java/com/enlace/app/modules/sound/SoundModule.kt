@@ -109,9 +109,14 @@ object SoundModule : Module {
         val side = Ui.dp(context, 44f)
         val playing = now.optBoolean("playing")
         row.addView(Ui.round(context, if (playing) "pause" else "play", if (playing) Strings.SOUND_PAUSE else Strings.SOUND_PLAY) {
-            asks.ask(Messages.soundPlayer("play-pause"))
+            flip { press("play-pause") }
         }, Ui.place(context, side, side, start = 12f))
-        row.addView(Ui.round(context, "next", Strings.SOUND_NEXT) { asks.ask(Messages.soundPlayer("next")) },
-            Ui.place(context, side, side, start = 10f))
+        if (now.optBoolean("next", true)) row.addView(Ui.round(context, "next", Strings.SOUND_NEXT) {}
+            .apply { setOnClickListener { press("next") } }, Ui.place(context, side, side, start = 10f))
     }
+
+    private val flip = Ui.Once()  // the button is drawn again with each answer, and would forget
+
+    /** Not through [asks], which keeps only the last: three presses are three songs. */
+    private fun press(what: String) = activity?.ask(Messages.soundPlayer(what)) { it?.header?.let(::arrived) }
 }

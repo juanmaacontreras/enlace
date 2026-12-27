@@ -102,15 +102,19 @@ object MicModule : Module {
         }
     }
 
-    fun toggle(activity: Activity) {
-        if (MicService.state != MicService.State.OFF) {
-            MicService.stop(activity)
-            return
-        }
+    private val flip = Ui.Once()
+
+    /** The second touch of a double one does not undo the first, wherever each was: here, the widget, the tile. */
+    fun toggle(activity: Activity): Boolean = flip {
         val needed = missingPermissions(activity)
-        if (needed.isEmpty()) MicService.start(activity)
-        else activity.requestPermissions(needed, PERMISSION_REQUEST)
+        when {
+            MicService.state != MicService.State.OFF -> MicService.stop(activity)
+            needed.isEmpty() -> MicService.start(activity)
+            else -> activity.requestPermissions(needed, PERMISSION_REQUEST)
+        }
     }
+
+    fun turnOff(context: Context) { flip { MicService.stop(context) } }
 
     fun missingPermissions(context: Context): Array<String> {
         val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)

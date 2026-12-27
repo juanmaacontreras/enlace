@@ -17,13 +17,23 @@ from collections import Counter
 from . import store
 
 
+DRAG_SECONDS = 5
+_dragged: dict[tuple, float] = {}  # when each level was last moved
+
+
 def path():
     return store.state_dir() / "usage.jsonl"
 
 
-def record(session, module: str, event: str, **fields) -> None:
-    line = {"at": int(time.time()), "device": getattr(session, "name", ""), "module": module,
-            "event": event, **fields}
+def record(session, module: str, event: str, drag: bool = False, **fields) -> None:
+    """[drag] is for a level: a finger on its bar sends dozens, and all of them are one use."""
+    now, device = time.time(), getattr(session, "name", "")
+    line = {"at": int(now), "device": device, "module": module, "event": event, **fields}
+    if drag:
+        key = device, module, event, fields.get("id")
+        before, _dragged[key] = _dragged.get(key, 0), now
+        if now - before < DRAG_SECONDS:
+            return
     try:
         path().parent.mkdir(parents=True, exist_ok=True)
         with path().open("a") as out:

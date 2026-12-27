@@ -17,6 +17,7 @@ import com.enlace.app.core.Modules
 import com.enlace.app.modules.actions.ActionsWidget
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 /**
  * lamp: how much light there is, and a bar to change it. It talks to the bulb by itself ([Lamp]), so it
@@ -37,6 +38,7 @@ object LampModule : Module {
     private val main = Handler(Looper.getMainLooper())
     private var bar: LevelBar? = null
     private var value: TextView? = null
+    private var chips = emptyList<Ui.Chip>()
     private var activity: MainActivity? = null
     @Volatile private var reached = false
     private var lost = false  // the last time it was spoken to, nothing came back
@@ -48,6 +50,7 @@ object LampModule : Module {
         this.activity = activity
         bar = null
         value = null
+        chips = emptyList()
         if (activity.away || !(activity.online || Lamp.known(activity))) return null
         val card = Ui.card(activity)
         value = Ui.head(card, Strings.LAMP)
@@ -57,9 +60,8 @@ object LampModule : Module {
         }, { changes.ask(LampAsk(on = Lamp.last(activity)?.on != true)) })
         card.addView(bar, Ui.place(activity, -1, -2, top = 14f))
         card.addView(Ui.row(activity).apply {
-            scenes.forEachIndexed { i, (glyph, label, ask) ->
-                addView(Ui.chip(activity, glyph, label) { changes.ask(ask) }, Ui.place(activity, 0, -2, 1f, start = if (i == 0) 0f else 8f))
-            }
+            chips = scenes.map { (glyph, label, ask) -> Ui.Chip(activity, glyph, label) { changes.ask(ask) } }
+            chips.forEachIndexed { i, chip -> addView(chip, Ui.place(activity, 0, -2, 1f, start = if (i == 0) 0f else 8f)) }
         }, Ui.place(activity, -1, -2, top = 14f))
         if (lost) silent() else show(Lamp.last(activity))
         return card
@@ -88,7 +90,20 @@ object LampModule : Module {
         lost = true
         Ui.say(value, Strings.LAMP_SILENT, false)
         bar?.show(activity?.let(Lamp::last)?.brightness ?: 0, false, "bulb-off")
+        choose(null)
     }
+
+    private fun choose(state: LampState?) {
+        val now = scene(state)
+        chips.forEachIndexed { i, chip -> chip.chosen = i == now }
+    }
+
+    /** Which of the mixes [state] is, or -1. The first that fits: the night's light is also a warm one. */
+    fun scene(state: LampState?): Int = if (state?.on != true) -1 else scenes.indexOfFirst { (_, _, ask) ->
+        near(ask.brightness, state.brightness) && near(ask.temp, state.temp)
+    }
+
+    private fun near(asked: Int?, there: Int) = asked == null || abs(asked - there) <= 1  // the bulb rounds
 
     private fun show(state: LampState?) {
         if (bar?.dragging == true || !changes.idle && state != null) return
@@ -96,6 +111,7 @@ object LampModule : Module {
         if (state?.on == true) Ui.say(value, Strings.percent(state.brightness), true)
         else Ui.say(value, if (state == null) "" else Strings.LAMP_IS_OFF, false)
         bar?.show(state?.brightness ?: 0, state?.on == true, if (state?.on == true) "bulb" else "bulb-off")
+        choose(state)
         activity?.let { ActionsWidget.redraw(it) }
     }
 

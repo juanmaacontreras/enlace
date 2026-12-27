@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -31,7 +32,24 @@ import java.util.concurrent.Executors
  * While it is open it keeps looking for the PC by itself: there is nothing to retry by hand.
  */
 class MainActivity : Activity() {
-    enum class Pc { SEARCHING, ONLINE, OFF, AWAY, UNAUTHORIZED }
+    enum class Pc { SEARCHING, ONLINE, LEAVING, OFF, AWAY, UNAUTHORIZED }
+
+    /**
+     * The PC was told to turn off or to restart and is at it: [line] is said until it is gone or, if it [returns],
+     * back. Without its answer ([heard] false) it may be on its way out, or may never have been told.
+     */
+    class Leaving(val line: String, val returns: Boolean, val heard: Boolean) {
+        private val until = System.currentTimeMillis() + if (returns) 120_000 else 60_000
+        var gone = false
+            private set
+
+        /** After looking for it: is it still at it? */
+        fun still(online: Boolean, now: Long = System.currentTimeMillis()): Boolean {
+            if (!online) gone = true
+            val over = if (gone) online || !returns else !heard
+            return !over && now < until
+        }
+    }
 
     private val network = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -41,11 +59,17 @@ class MainActivity : Activity() {
     private var resumed = false
     private var tries = 0
     private var hurryUntil = 0L
+    private var looking = false  // one at a time: with the PC off each takes seconds, and they would queue up
+    @Volatile private var visit = 0  // the screen was closed and opened: what the last one asked no longer counts
+    private var deaf = false
     private lateinit var root: LinearLayout
 
     /** The PC answers. While it is being looked for it counts as there: it nearly always is, and the screen does not jump. */
     val online get() = pc == Pc.ONLINE || pc == Pc.SEARCHING
     val away get() = pc == Pc.AWAY
+    val off get() = pc == Pc.OFF
+    var leaving: Leaving? = null
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,7 +85,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        visit++
+        looking = false
         pc = Pc.SEARCHING
+        leaving = null
         tries = 0
         render()
         if (Prefs.pc(this) != null) {
@@ -76,6 +103,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         resumed = false
+        visit++
         clock.removeCallbacksAndMessages(null)
         Modules.all.forEach { it.leave(this) }
         network.execute { hangUp() }
@@ -83,13 +111,24 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        Ui.closeSheet()
         network.shutdown()  // what was queued, like hanging up, still runs
+    }
+
+    /** The second touch of a double one on a sheet that has just closed is not for what was under it. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) deaf = Ui.justClosed
+        return deaf || super.dispatchTouchEvent(event)
     }
 
     // --- the link while the screen is open ----------------------------------
 
     private fun connect() {
+        if (looking || !resumed) return
+        looking = true
+        val mine = visit
         network.execute {
+            if (mine != visit) return@execute
             hangUp()
             val found = try {
                 link = Link.open(this, Modules.names)
@@ -97,7 +136,11 @@ class MainActivity : Activity() {
             } catch (e: LinkException) {
                 if (e.code == LinkException.UNAUTHORIZED) Pc.UNAUTHORIZED else absent()
             }
-            main.post { if (resumed) settle(found) }
+            main.post {
+                if (mine != visit) return@post
+                looking = false
+                settle(found)
+            }
         }
     }
 
@@ -107,6 +150,11 @@ class MainActivity : Activity() {
         if (Prefs.pc(this) == null) return  // unlinked meanwhile
         val shared = link?.modules
         if (shared != null) Prefs.putModules(this, shared)
+        leaving?.let {
+            if (it.still(found == Pc.ONLINE)) return lookAgain(RETRY)
+            leaving = null
+            if (!it.gone) toast(Strings.ACTION_FAILED)  // it is still there
+        }
         if (found == Pc.ONLINE) tries = 0
         if (found != pc) {
             pc = found
@@ -117,8 +165,21 @@ class MainActivity : Activity() {
         when (found) {
             Pc.ONLINE -> clock.postDelayed(::tick, TICK)
             Pc.UNAUTHORIZED -> Unit  // only pairing again helps
-            else -> clock.postDelayed(::connect, wait())
+            else -> lookAgain(wait())
         }
+    }
+
+    private fun lookAgain(millis: Long) {
+        clock.removeCallbacksAndMessages(null)
+        clock.postDelayed(::connect, millis)
+    }
+
+    /** What needs the PC leaves the screen at once: it would only fail. */
+    fun leaves(how: Leaving) {
+        leaving = how
+        pc = Pc.LEAVING
+        render()
+        lookAgain(RETRY)
     }
 
     /** Each look for a PC that is off keeps the radio busy: more and more apart, unless it is about to appear. */
@@ -129,8 +190,7 @@ class MainActivity : Activity() {
     fun hurry(millis: Long) {
         hurryUntil = System.currentTimeMillis() + millis
         tries = 0
-        clock.removeCallbacksAndMessages(null)
-        clock.postDelayed(::connect, RETRY)
+        lookAgain(RETRY)
     }
 
     private fun tick() {
@@ -148,21 +208,31 @@ class MainActivity : Activity() {
      * with the answer, or null if the PC could not be reached.
      */
     fun ask(header: JSONObject, onReply: (Protocol.Frame?) -> Unit) {
+        if (!resumed) return  // something that was on its way when the screen was closed: there is no one to answer to
+        val mine = visit
         val there = pc == Pc.ONLINE  // if not, connect() is already at it
         network.execute {
-            val reply = if (!there && link == null) null else try {
-                val open = link ?: Link.open(this, Modules.names).also { link = it }
-                open.request(header)
-            } catch (e: Exception) {
-                hangUp()
-                null
-            }
+            val reply = if (!there && link == null) null else request(header)
             main.post {
-                if (!resumed) return@post
+                if (mine != visit) return@post  // the screen that comes back asks again: with both, things would arrive twice
                 onReply(reply)
                 if (reply == null && pc == Pc.ONLINE) connect()  // it went off with the screen open
             }
         }
+    }
+
+    /** Over the link that is open and, if that one had died without a word, once more over a new one. */
+    private fun request(header: JSONObject): Protocol.Frame? {
+        repeat(2) {
+            val reused = link != null
+            try {
+                return (link ?: Link.open(this, Modules.names).also { link = it }).request(header)
+            } catch (e: Exception) {
+                hangUp()
+                if (!reused) return null
+            }
+        }
+        return null
     }
 
     // --- the screen ---------------------------------------------------------
@@ -207,6 +277,7 @@ class MainActivity : Activity() {
         val (line, dot) = when (pc) {
             Pc.SEARCHING -> Strings.SEARCHING to R.color.muted
             Pc.ONLINE -> Strings.CONNECTED to R.color.up
+            Pc.LEAVING -> leaving?.line.orEmpty() to R.color.paused
             Pc.OFF -> Strings.PC_OFF to R.color.muted
             Pc.AWAY -> Strings.AWAY to R.color.muted
             Pc.UNAUTHORIZED -> Strings.UNAUTHORIZED to R.color.paused
@@ -226,7 +297,8 @@ class MainActivity : Activity() {
     private fun quiet(label: String, onClick: () -> Unit) = Ui.text(this, label, 13f, R.color.muted).apply {
         val pad = Ui.dp(context, 14f)
         setPadding(pad, pad, pad, pad)
-        setOnClickListener { onClick() }
+        background = Ui.touchable(context, R.color.bg, 23f)
+        Ui.once(this, onClick)
     }
 
     private fun renderUnlinked() {
@@ -239,7 +311,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmUnlink() {
-        Ui.Sheet(this, Strings.UNLINK_CONFIRM).choice(Strings.UNLINK) {
+        Ui.Sheet(this, Strings.UNLINK_CONFIRM, Strings.UNLINK_ABOUT).choice(Strings.UNLINK) {
             Prefs.unlink(this)
             clock.removeCallbacksAndMessages(null)
             network.execute { hangUp() }

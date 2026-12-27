@@ -10,13 +10,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.nio.ByteBuffer
-import kotlin.concurrent.thread
 
 /** The bulb's own language, against frames made by the library the PC uses (contract/fixtures.json). */
 class BulbTest {
@@ -67,55 +62,18 @@ class BulbTest {
         assertEquals(LampState(false, 40, 0), Lamp.describe(JSONObject("""{"20":false,"21":"colour","22":10,"23":0,"24":"007803e80190"}""")))
     }
 
-    /** A bulb on this machine that knows [secret], and says its state among other things. */
-    private fun fake(secret: ByteArray, talk: (ServerSocket, MutableList<String>) -> Unit) {
-        val written = java.util.Collections.synchronizedList(ArrayList<String>())
-        ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
-            thread(isDaemon = true) {
-                while (true) {
-                    val socket = try { server.accept() } catch (e: IOException) { return@thread }
-                    runCatching {
-                        val input = DataInputStream(socket.inputStream)
-                        var now = secret
-                        var nonce = ByteArray(0)
-                        fun say(command: Int, payload: ByteArray) =
-                            socket.outputStream.write(Bulb.frame(now, 1, command, payload, ByteArray(12) { 9 }))
-                        while (true) {
-                            val head = ByteArray(18).also(input::readFully)
-                            val rest = ByteArray(ByteBuffer.wrap(head).getInt(14) + 4).also(input::readFully)
-                            val payload = Bulb.open(now, head, rest)
-                            when (ByteBuffer.wrap(head).getInt(10)) {
-                                Bulb.HELLO -> { nonce = payload; say(Bulb.HELLO_ANSWER, ByteArray(4) + theirs + Bulb.hmac(secret, nonce)) }
-                                Bulb.HELLO_DONE -> now = Bulb.sessionKey(secret, nonce, theirs)
-                                Bulb.QUERY -> {
-                                    say(8, Bulb.VERSION + """{"data":{"dps":{"22":5}}}""".toByteArray())  // a report nobody asked for
-                                    say(Bulb.QUERY, ByteArray(4) + """{"dps":{"20":true,"21":"white","22":600,"23":800}}""".toByteArray())
-                                }
-                                Bulb.CONTROL -> {
-                                    written.add(String(payload, 15, payload.size - 15))
-                                    say(8, Bulb.VERSION + "{}".toByteArray())
-                                    say(Bulb.CONTROL, ByteArray(4))
-                                }
-                            }
-                        }
-                    }
-                    socket.close()
-                }
-            }
-            talk(server, written)
-        }
-    }
-
-    @Test fun aWholeConversation() = fake(key) { server, written ->
-        Bulb.connect("127.0.0.1", String(key), server.localPort).use {
+    @Test fun aWholeConversation() = FakeBulb(key).use { fake ->
+        Bulb.connect("127.0.0.1", String(key), fake.port).use {
             assertEquals(LampState(true, 60, 80), Lamp.describe(it.read()))
             it.write(JSONObject().put("22", 150), seconds = 7)
             assertEquals(LampState(true, 60, 80), Lamp.describe(it.read()))
         }
-        assertTrue(JSONObject("""{"protocol":5,"t":7,"data":{"dps":{"22":150}}}""").similar(JSONObject(written.single())))
+        assertTrue(JSONObject("""{"protocol":5,"t":7,"data":{"dps":{"22":150}}}""").similar(JSONObject(fake.written.single())))
     }
 
-    @Test fun aBulbWithAnotherKeyIsRefused() = fake("another-key-1234".toByteArray()) { server, _ ->
-        assertThrows(IOException::class.java) { Bulb.connect("127.0.0.1", String(key), server.localPort) }
+    @Test fun aBulbWithAnotherKeyIsRefused() {
+        FakeBulb("another-key-1234".toByteArray()).use { fake ->
+            assertThrows(IOException::class.java) { Bulb.connect("127.0.0.1", String(key), fake.port) }
+        }
     }
 }

@@ -16,8 +16,8 @@ import com.enlace.app.core.PairUri
 import com.enlace.app.core.Prefs
 import com.enlace.app.core.UpdateStage
 import com.enlace.app.modules.actions.ActionsWidget
+import com.enlace.app.modules.lamp.Bulb
 import com.enlace.app.modules.lamp.Lamp
-import com.enlace.app.modules.lamp.LampState
 import com.enlace.app.modules.mic.MicService
 import com.enlace.app.modules.share.Outbox
 import com.enlace.app.modules.sound.SoundModule
@@ -32,6 +32,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
 /**
@@ -59,6 +60,10 @@ class ScreensTest {
 
     private fun draw(name: String) {
         assumeTrue(out.isNotEmpty() && uri.isNotEmpty())
+        FakeBulb(BULB.toByteArray(), Bulb.PORT, """{"20":true,"21":"white","22":1000,"23":800}""").use { drawAll(name) }
+    }
+
+    private fun drawAll(name: String) {
         Home.pretend = true
         val width = context.resources.displayMetrics.widthPixels
         val height = context.resources.displayMetrics.heightPixels
@@ -70,9 +75,17 @@ class ScreensTest {
             Modules.names, pair = PairUri.parse(uri)!!.code).also { it.close(); paired = it }
         context.getSharedPreferences("enlace", Context.MODE_PRIVATE).edit().putString("device_id", "screens").commit()
         Prefs.save(context, link.pc.copy(name = "arch"))
-        Lamp.learn(context, JSONObject("""{"id":"b","key":"0123456789abcdef","ip":"127.0.0.1","version":3.5}"""))
-        Lamp.remember(context, LampState(true, 60, 80))
-        save("2-vinculado", open(30).window.decorView)
+        Lamp.learn(context, JSONObject("""{"id":"b","key":"$BULB","ip":"127.0.0.1","version":3.5}"""))
+        val linked = open(30)
+        save("2-vinculado", linked.window.decorView)
+        press(linked.window.decorView, Strings.POWER)
+        saveSheet(linked, width, height, "$name-8-apagar.png")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        press(ShadowDialog.getLatestDialog().window!!.decorView, Strings.POWER_OFF)
+        saveSheet(linked, width, height, "$name-9-seguro.png")
+        ShadowDialog.getLatestDialog().dismiss()
+        (linked as MainActivity).leaves(MainActivity.Leaving(Strings.PC_TURNING_OFF, returns = false, heard = true))
+        save("10-apagando", linked.window.decorView)
 
         set("state", MicService.State.ON); set("since", SystemClock.elapsedRealtime() - 724_000); set("level", 0.6f)
         val on = open(30)
@@ -128,13 +141,36 @@ class ScreensTest {
         view.layout(0, 0, width, height)
     }
 
-    private fun saveView(view: View, width: Int, height: Int, name: String) {
+    private fun press(root: View, label: String) = ArrayList<View>()
+        .also { root.findViewsWithText(it, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.first().performClick()
+
+    /** The sheet that is open, over its screen, where Android would put it. */
+    private fun saveSheet(activity: Activity, width: Int, height: Int, name: String) {
+        shadowOf(Looper.getMainLooper()).idle()
+        val sheet = ShadowDialog.getLatestDialog().window!!
+        val wide = minOf(width, Ui.dp(context, 460f))
+        val view = sheet.decorView
+        view.measure(View.MeasureSpec.makeMeasureSpec(wide, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+        view.layout(0, 0, wide, view.measuredHeight)
+        saveView(activity.window.decorView, width, height, name) { canvas ->
+            canvas.drawColor(android.graphics.Color.argb(0.55f, 0f, 0f, 0f))
+            val under = height - view.height
+            canvas.translate((width - wide) / 2f, if (sheet.attributes.gravity == android.view.Gravity.CENTER) under / 2f else under.toFloat())
+            view.draw(canvas)
+        }
+    }
+
+    private fun saveView(view: View, width: Int, height: Int, name: String, over: (Canvas) -> Unit = {}) {
         layout(view, width, height)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
+        over(Canvas(bitmap))
         File(out).mkdirs()
         File(out, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private companion object { var paired: Link? = null }
+    private companion object {
+        const val BULB = "0123456789abcdef"  // its key
+        var paired: Link? = null
+    }
 }

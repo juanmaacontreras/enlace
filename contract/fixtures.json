@@ -76,7 +76,7 @@
     "lamp_state": {"module": "lamp", "type": "state", "name": "Pieza", "reachable": true, "on": true, "brightness": 60, "temp": 80, "direct": {"id": "b1", "key": "0123456789abcdef", "ip": "192.168.0.50", "version": 3.5}},
     "lamp_unreachable": {"module": "lamp", "type": "state", "name": "Pieza", "reachable": false},
     "lamp_none": {"module": "lamp", "type": "state"},
-    "sound_state": {"module": "sound", "type": "state", "volume": 70, "muted": false, "player": {"title": "Tema", "artist": "Banda", "app": "Spotify", "playing": true}},
+    "sound_state": {"module": "sound", "type": "state", "volume": 70, "muted": false, "player": {"title": "Tema", "artist": "Banda", "app": "Spotify", "playing": true, "next": true}},
     "sound_quiet": {"module": "sound", "type": "state", "volume": 70, "muted": false},
     "power_state": {"module": "power", "type": "state", "mac": "aa:bb:cc:dd:ee:ff", "broadcast": "192.168.0.255", "wakes": true},
     "power_done": {"module": "power", "type": "done", "what": "lock", "ok": true}

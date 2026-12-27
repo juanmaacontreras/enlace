@@ -50,9 +50,9 @@ A device opens one connection per job (the screen, a share, the microphone strea
 | | | on its own, only if `start` said `rests`: `pause` when no program is recording from it (the device stops capturing), `resume` the moment one does, `idle` after 30 minutes paused (the PC turned it off and so does the app) |
 | `lamp` | `get` | `state` `{name?, reachable?, on, brightness, temp, direct?:{id,key,ip,version}}`; only `reachable:false` if the bulb does not answer, nothing if there is none. `direct` is what the device needs to talk to the bulb with the PC off |
 | | `set` `{on?, brightness?, temp?}` (0–100) | `state` after the change |
-| `sound` | `get` | `state` `{volume, muted, player?:{title,artist,app,playing}}` |
+| `sound` | `get` | `state` `{volume, muted, player?:{title,artist,app,playing,next?}}`; `next` false: it has no next one |
 | | `set` `{volume}` (0–100, also unmutes) or `{muted}` | `state` after the change |
-| | `player` `{do:"play-pause"\|"next"\|"previous"}` | `state` after the change |
+| | `player` `{do:"play-pause"\|"next"\|"previous"}` | `state` once the player did it (0.6 s at most) |
 | `power` | `get` | `state` `{mac, broadcast, wakes}`: how to turn this PC on, and if its card listens while off |
 | | `do` `{what:"lock"\|"restart"\|"off"}` | `done` `{what, ok}` |
 | `share` | `item` `{mime, name?, to:"clipboard"\|"downloads"}` + body | `done` `{result:"clipboard"\|"saved", name?}` |

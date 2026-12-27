@@ -13,6 +13,7 @@ import android.widget.RemoteViews
 import android.widget.Toast
 import com.enlace.app.R
 import com.enlace.app.Strings
+import com.enlace.app.Ui
 import com.enlace.app.core.Link
 import com.enlace.app.core.Messages
 import com.enlace.app.core.Modules
@@ -23,7 +24,8 @@ import com.enlace.app.modules.mic.MicService
 import com.enlace.app.modules.mic.MicStartActivity
 import com.enlace.app.modules.sound.SoundModule
 import org.json.JSONObject
-import kotlin.concurrent.thread
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * The home-screen widget: the microphone, and the levels of the light and of the PC's volume in five
@@ -41,12 +43,19 @@ class ActionsWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_SET) return super.onReceive(context, intent)
-        val app = context.applicationContext
         val step = intent.getIntExtra(EXTRA_STEP, 0)
         val light = intent.getStringExtra(EXTRA_WHAT) == LIGHT
+        val line = if (light) lightLine else soundLine
+        if (step == 0) line.flip { set(context.applicationContext, light, step, line) }
+        else set(context.applicationContext, light, step, line)
+    }
+
+    /** One at a time and in order. Of the touches that piled up behind one, only the last is worth doing. */
+    private fun set(app: Context, light: Boolean, step: Int, line: Line) {
+        val mine = ++line.last
         val pending = goAsync()
-        thread(name = "enlace-widget") {
-            val done = if (light) light(app, step) else sound(app, step)
+        line.worker.execute {
+            val done = mine != line.last || if (light) light(app, step) else sound(app, step)
             Handler(Looper.getMainLooper()).post {
                 redraw(app)
                 if (!done) Toast.makeText(app, if (light) Strings.LAMP_UNREACHABLE else Strings.WIDGET_UNREACHABLE, Toast.LENGTH_SHORT).show()
@@ -66,8 +75,16 @@ class ActionsWidget : AppWidgetProvider() {
         state.optString("type") == "state"
     }.getOrDefault(false)
 
+    private class Line {
+        val worker: ExecutorService = Executors.newSingleThreadExecutor()
+        val flip = Ui.Once()
+        @Volatile var last = 0
+    }
+
     companion object {
         const val STEPS = 5
+        private val lightLine = Line()
+        private val soundLine = Line()
         private const val ACTION_SET = "com.enlace.app.widget.SET"
         private const val EXTRA_WHAT = "what"
         private const val EXTRA_STEP = "step"

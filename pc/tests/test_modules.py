@@ -206,6 +206,23 @@ def test_usage_records_kinds_and_sizes_never_content(tmp_path, monkeypatch):
     assert usage.read(days=30, now=time.time() + 31 * 86400) == []
 
 
+def test_a_drag_is_one_use(monkeypatch):
+    from enlace import usage
+    now = [1000.0]
+    monkeypatch.setattr(usage.time, "time", lambda: now[0])
+    usage._dragged.clear()
+    for _ in range(40):  # eight seconds with the finger on it
+        now[0] += 0.2
+        usage.record(FakeSession(), "sound", "volume", drag=True)
+    usage.record(FakeSession(), "lamp", "set", drag=True, id="brightness")
+    usage.record(FakeSession(), "sound", "player", id="next")
+    usage.record(FakeSession(), "sound", "player", id="next")  # these are two
+    now[0] += 60
+    usage.record(FakeSession(), "sound", "volume", drag=True)
+    assert usage.summary(usage.read(now=now[0])) == [
+        ("sound player next", 2), ("sound volume", 2), ("lamp set brightness", 1)]
+
+
 # --- lamp, sound, power ------------------------------------------------------
 
 def handled(module, header):
@@ -269,7 +286,9 @@ PLAYERS = "\n".join("\x1f".join(one) for one in (
 
 def test_sound_state_and_changes(monkeypatch):
     calls = []
-    monkeypatch.setattr(sound.desktop, "run", fake_run({"wpctl get-volume": "Volume: 0.70\n", "playerctl -a": PLAYERS}, calls))
+    monkeypatch.setattr(sound, "SETTLE_SECONDS", 0.05)
+    monkeypatch.setattr(sound.desktop, "run", fake_run(
+        {"wpctl get-volume": "Volume: 0.70\n", "playerctl -a": PLAYERS, "busctl --user get-property org.mpris.MediaPlayer2.spotify": "b true\n"}, calls))
     assert handled(sound.Sound(), FIXTURES["app_sends"]["sound_get"]) == [FIXTURES["pc_sends"]["sound_state"]]
     handled(sound.Sound(), FIXTURES["app_sends"]["sound_volume"])
     assert "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.70" in calls and "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0" in calls
@@ -281,6 +300,21 @@ def test_sound_state_and_changes(monkeypatch):
     for bad in ({"type": "set", "volume": 150}, {"type": "set", "volume": True}, {"type": "player", "do": "open"}):
         assert handled(sound.Sound(), bad)[0]["code"] == "bad_request"
     assert len(calls) == before
+
+
+def test_sound_answers_with_the_song_it_went_to(monkeypatch):
+    """Players take a moment: with the old title in the answer, people press again and skip two."""
+    songs, looks = ["Uno", "Uno", "Uno", "", "Dos"], []
+
+    async def run(*argv, **_):
+        if argv[:2] == ("playerctl", "-a"):
+            looks.append(1)
+            title = songs[min(len(looks) - 1, len(songs) - 1)]
+            return 0, "\x1f".join(("p", "p", "Playing", title, ""))
+        return 0, "b false" if argv[0] == "busctl" else "Volume: 0.70"
+    monkeypatch.setattr(sound.desktop, "run", run)
+    [state] = handled(sound.Sound(), {"type": "player", "do": "next"})
+    assert state["player"] == {"title": "Dos", "artist": "", "app": "P", "playing": True, "next": False}
 
 
 def test_sound_reads_what_the_tools_say(monkeypatch):
@@ -328,6 +362,46 @@ def test_heard_looks_only_at_our_microphone():
     assert mic.heard(sources, "9\t84\t33\tPipeWire")
     assert not mic.heard(sources, "9\t71\t33\tPipeWire")
     assert not mic.heard(sources, "") and not mic.heard("", "9\t84\t33")
+
+
+def test_mic_turned_on_and_off_in_a_hurry(tmp_path, monkeypatch):
+    """Each connection starts before the one before it is done. The last one wins, and nothing is left behind."""
+    alive, bin = tmp_path / "alive", tmp_path / "bin"
+    alive.mkdir(), bin.mkdir()
+    for name, script in {
+        "pw-cat": f"touch {alive}/$$; trap 'rm -f {alive}/$$; exit' TERM; sleep 0.03; echo > {tmp_path}/source; while :; do sleep 0.02; done",
+        "pactl": f"""case "$*" in "list short sources") [ -n "$(ls {alive})" ] && printf '84\tenlace-mic\n7\thers\n' || printf '7\thers\n';;
+                     get-default-source) cat {tmp_path}/default;; set-default-source*) echo $2 > {tmp_path}/default;; esac""",
+        "notify-send": "exit 0",
+    }.items():
+        (bin / name).write_text(f"#!/bin/sh\n{script}\n")
+        (bin / name).chmod(0o755)
+    (tmp_path / "default").write_text("hers\n")
+    monkeypatch.setenv("PATH", f"{bin}:{os.environ['PATH']}")
+    start = FIXTURES["app_sends"]["mic_start"]
+
+    async def scenario():
+        one = mic.Mic()
+        sessions = [FakeSession() for _ in range(6)]
+
+        async def tap(session, stays):
+            await one.handle(session, start, b"")
+            if not stays:
+                await one.closed(session)
+
+        taps = []
+        for i, session in enumerate(sessions):
+            taps.append(asyncio.create_task(tap(session, i == len(sessions) - 1)))
+            await asyncio.sleep(0.02)
+        await asyncio.gather(*taps)
+        assert all([m["type"] for m in s.sent if m["type"] != "pause"] == ["started"] for s in sessions), [s.sent for s in sessions]
+        assert one.owner is sessions[-1] and one.proc.returncode is None and len(list(alive.iterdir())) == 1
+        assert (tmp_path / "default").read_text().strip() == "enlace-mic"
+        await one.closed(sessions[-1])
+        assert one.proc is None and not list(alive.iterdir())
+        assert (tmp_path / "default").read_text().strip() == "hers"  # and the PC gets its own microphone back
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))
 
 
 def test_mic_rests_wakes_and_turns_off(monkeypatch):

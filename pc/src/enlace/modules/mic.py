@@ -49,23 +49,29 @@ class Mic(Module):
         self.previous_default = ""
         self.started_at = 0.0
         self.watcher: asyncio.Task | None = None
+        # Turned on, off and on again quickly, the second starts before the first is done: in turns, or one
+        # takes down the other's.
+        self.turn = asyncio.Lock()
 
     async def handle(self, session, header, body):
         kind = header.get("type")
         if kind == "start":
-            await self._start(session, header)
+            async with self.turn:
+                await self._start(session, header)
         elif kind == "audio":
             self._audio(session, body)
         elif kind == "stop":
-            if session is self.owner:
-                await self._stop()
+            await self.closed(session)
             await session.send({"module": self.name, "type": "stopped"})
         else:
             await session.send({"type": "error", "code": "bad_request", "module": self.name})
 
     async def closed(self, session):
-        if session is self.owner:
-            await self._stop()
+        if session is not self.owner:  # every connection that ends comes through here, most without a microphone
+            return
+        async with self.turn:
+            if session is self.owner:
+                await self._stop()
 
     async def _start(self, session, header):
         rate, channels = header.get("rate"), header.get("channels")
@@ -146,7 +152,7 @@ class Mic(Module):
                 elif quiet >= IDLE_SECONDS:
                     self.watcher = None  # so that stopping does not cancel this very task
                     await session.send({"module": self.name, "type": "idle"})
-                    await self._stop()
+                    await self.closed(session)
                     return
                 elif not resting and quiet >= PAUSE_SECONDS:
                     resting = True

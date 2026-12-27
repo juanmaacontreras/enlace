@@ -9,6 +9,7 @@ import com.enlace.app.Ui
 import com.enlace.app.core.Messages
 import com.enlace.app.core.Module
 import com.enlace.app.core.Prefs
+import com.enlace.app.modules.mic.MicService
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -23,16 +24,26 @@ object PowerModule : Module {
     override val name = "power"
     private const val WAKE = "wake"
     private const val PATIENCE = 90_000L  // from the packet to a session with the service running
-    private var askedAt = 0L
+    private const val AGAIN = 4_000L
+    @Volatile private var askedAt = 0L
 
     override fun corner(activity: MainActivity): View =
         Ui.round(activity, "power", Strings.POWER, R.color.card) { menu(activity) }
 
+    /** With the PC off this is what the screen is about: turning it on. While it goes off it says so, in the same place. */
     override fun card(activity: MainActivity): View? {
-        if (activity.online) return null
-        val way = Prefs.json(activity, WAKE)?.takeIf { it.optBoolean("wakes") } ?: return null
-        if (activity.away) return null
         val hero = Ui.Hero(activity, "power")
+        activity.leaving?.let {
+            hero.show(if (it.returns) Strings.POWER_RESTARTING else Strings.POWER_TURNING_OFF, "", false)
+            return hero
+        }
+        if (!activity.off) return null
+        val way = Prefs.json(activity, WAKE)
+        if (way == null) {  // linked before it could, and never seen on since
+            hero.show(Strings.POWER_UNKNOWN, Strings.POWER_UNKNOWN_ABOUT, false)
+            return hero
+        }
+        if (!way.optBoolean("wakes")) return null
         fun show() {
             val waited = System.currentTimeMillis() - askedAt
             when {
@@ -42,14 +53,23 @@ object PowerModule : Module {
             }
         }
         show()
+        if (askedAt != 0L) hero.postDelayed(::show, maxOf(0, askedAt + PATIENCE - System.currentTimeMillis()))
         hero.setOnClickListener {
-            askedAt = System.currentTimeMillis()
+            if (System.currentTimeMillis() - askedAt < PATIENCE) return@setOnClickListener  // already at it
+            val mine = System.currentTimeMillis()
+            askedAt = mine
             show()
             activity.hurry(PATIENCE)
             hero.postDelayed(::show, PATIENCE)
-            thread(name = "enlace-wake") { wake(way.optString("mac"), way.optString("broadcast")) }
+            thread(name = "enlace-wake") { wake(way.optString("mac"), way.optString("broadcast"), mine) }
         }
         return hero
+    }
+
+    override fun open(activity: MainActivity) {
+        val left = askedAt + PATIENCE - System.currentTimeMillis()
+        if (left > 0) activity.hurry(left)  // he left and came back while it starts
+        else askedAt = 0  // that it did not answer is old news
     }
 
     override fun refresh(activity: MainActivity) {
@@ -60,36 +80,54 @@ object PowerModule : Module {
     }
 
     private fun menu(activity: MainActivity) {
-        Ui.Sheet(activity, Prefs.pc(activity)?.name ?: Strings.POWER)
-            .line("lock", Strings.POWER_LOCK) { ask(activity, "lock") }
-            .line("restart", Strings.POWER_RESTART) { confirm(activity, "restart", Strings.POWER_RESTART) }
-            .line("power", Strings.POWER_OFF) { confirm(activity, "off", Strings.POWER_OFF) }
-            .show()
+        Ui.Sheet(activity, Prefs.pc(activity)?.name ?: Strings.POWER).tiles(
+            Triple("lock", Strings.POWER_LOCK) { lock(activity) },
+            Triple("restart", Strings.POWER_RESTART) { confirm(activity, "restart", Strings.POWER_RESTART) },
+            Triple("power", Strings.POWER_OFF) { confirm(activity, "off", Strings.POWER_OFF) },
+        ).show()
     }
 
-    /** Both close whatever is open on the PC. */
-    private fun confirm(activity: MainActivity, what: String, label: String) =
-        Ui.Sheet(activity, Strings.powerConfirm(label)).choice(label) { ask(activity, what) }.show()
+    private fun lock(activity: MainActivity) = activity.ask(Messages.powerDo("lock")) { reply ->
+        say(activity, if (reply?.header?.optBoolean("ok") == true) Strings.POWER_LOCKED else Strings.ACTION_FAILED)
+    }
 
-    private fun ask(activity: MainActivity, what: String) = activity.ask(Messages.powerDo(what)) { reply ->
-        // A PC that goes off may hang up before it answers: only its "no" is a failure.
-        if (reply != null && !reply.header.optBoolean("ok")) {
-            Toast.makeText(activity, Strings.ACTION_FAILED, Toast.LENGTH_SHORT).show()
+    private fun say(activity: MainActivity, text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
+
+    /** Both close whatever is open on the PC. */
+    private fun confirm(activity: MainActivity, what: String, label: String) {
+        val returns = what == "restart"
+        val back = !returns && Prefs.json(activity, WAKE)?.optBoolean("wakes") == true
+        Ui.Sheet(activity, Strings.powerConfirm(label), Strings.POWER_CLOSES + if (back) " " + Strings.POWER_COMES_BACK else "")
+            .choice(label) { goodbye(activity, what, returns) }.show()
+    }
+
+    private fun goodbye(activity: MainActivity, what: String, returns: Boolean) {
+        if (!activity.online) return say(activity, Strings.WIDGET_UNREACHABLE)  // it left while this was being asked
+        activity.ask(Messages.powerDo(what)) { reply ->
+            // One that goes off may hang up before it answers: only its "no" is a failure for sure.
+            if (reply != null && !reply.header.optBoolean("ok")) return@ask say(activity, Strings.ACTION_FAILED)
+            askedAt = 0
+            if (!returns && MicService.state != MicService.State.OFF) MicService.stop(activity)  // or it would try to come back
+            activity.leaves(MainActivity.Leaving(if (returns) Strings.PC_RESTARTING else Strings.PC_TURNING_OFF, returns, heard = reply != null))
         }
     }
 
-    private fun wake(mac: String, broadcast: String) {
+    /**
+     * Again and again until it answers: the packet is lost on a PC that is still turning off, which is when the
+     * button appears. One that is already on takes no notice.
+     */
+    private fun wake(mac: String, broadcast: String, mine: Long) {
         val packet = magic(mac) ?: return
-        runCatching {
-            DatagramSocket().use { socket ->
-                socket.broadcast = true
-                repeat(3) {
-                    for (host in listOf(broadcast, "255.255.255.255").filter { it.isNotEmpty() }) {
+        while (askedAt == mine && System.currentTimeMillis() - mine < PATIENCE) {
+            runCatching {
+                DatagramSocket().use { socket ->
+                    socket.broadcast = true
+                    for (host in listOf(broadcast, "255.255.255.255").filter { it.isNotEmpty() }.distinct()) {
                         runCatching { socket.send(DatagramPacket(packet, packet.size, InetAddress.getByName(host), 9)) }
                     }
-                    Thread.sleep(200)
                 }
             }
+            Thread.sleep(AGAIN)
         }
     }
 

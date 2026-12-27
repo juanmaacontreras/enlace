@@ -133,7 +133,7 @@ object InboxModule : Module {
             }
             row.addView(Ui.text(activity, item.label, 15f, R.color.ink).apply { maxLines = 1 })
             row.addView(Ui.text(activity, item.where, 13f, R.color.muted))
-            if (item.uri != null) row.setOnClickListener { open(activity, item) }
+            if (item.uri != null) Ui.once(row) { open(activity, item) }
             list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(activity, 10f) })
         }
     }

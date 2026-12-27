@@ -16,8 +16,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -121,23 +123,61 @@ object Ui {
         }
     }
 
+    /** Two touches closer than this are one, given twice. */
+    const val TWICE = 450L
+
+    /** Lets the first one through: the second touch of a double one would undo what it did, or repeat it. */
+    class Once {
+        private var last = -TWICE
+
+        /** False if it was the second of a double one, and nothing was done. */
+        operator fun invoke(action: () -> Unit): Boolean {
+            val now = SystemClock.uptimeMillis()
+            if (now - last < TWICE) return false
+            last = now
+            action()
+            return true
+        }
+    }
+
+    fun once(view: View, action: () -> Unit) {
+        val once = Once()
+        view.setOnClickListener { once(action) }
+    }
+
     fun button(context: Context, label: String, filled: Boolean, onClick: () -> Unit): TextView =
         text(context, label, 15f, if (filled) R.color.on_accent else R.color.ink, bold = true).apply {
             gravity = Gravity.CENTER
             minHeight = dp(context, 46f)
             setPadding(dp(context, 18f), 0, dp(context, 18f), 0)
             background = touchable(context, if (filled) R.color.accent else R.color.field, 23f)
-            setOnClickListener { onClick() }
+            once(this, onClick)
         }
 
-    /** A small button with an icon and a word, to put a few in a row. */
-    fun chip(context: Context, glyph: String, label: String, onClick: () -> Unit) = row(context).apply {
-        gravity = Gravity.CENTER
-        minimumHeight = dp(context, 40f)
-        background = touchable(context, R.color.field, 20f)
-        addView(icon(context, glyph, R.color.soft), place(context, dp(context, 17f), dp(context, 17f)))
-        addView(text(context, label, 14f, R.color.soft, bold = true).apply { maxLines = 1 }, place(context, -2, -2, start = 7f))
-        setOnClickListener { onClick() }
+    /** A small button with an icon and a word, to put a few in a row. [chosen], it is filled: it is what there is now. */
+    @SuppressLint("ViewConstructor")
+    class Chip(context: Context, private val glyph: String, label: String, onClick: () -> Unit) : LinearLayout(context) {
+        private val icon = View(context)
+        private val word = text(context, label, 14f, R.color.soft, bold = true).apply { maxLines = 1 }
+        var chosen = false
+            set(value) { if (value != field) { field = value; draw() } }
+
+        init {
+            gravity = Gravity.CENTER
+            minimumHeight = dp(context, 44f)
+            addView(icon, place(context, dp(context, 17f), dp(context, 17f)))
+            addView(word, place(context, -2, -2, start = 7f))
+            once(this, onClick)
+            draw()
+        }
+
+        private fun draw() {
+            val ink = if (chosen) R.color.on_accent else R.color.soft
+            icon.background = Icons.drawable(glyph, context.getColor(ink))
+            word.setTextColor(context.getColor(ink))
+            background = touchable(context, if (chosen) R.color.accent else R.color.field, 22f)
+            isSelected = chosen
+        }
     }
 
     fun round(context: Context, glyph: String, label: String, color: Int = R.color.field, onClick: () -> Unit) =
@@ -145,43 +185,126 @@ object Ui {
             background = touchable(context, color, 22f)
             contentDescription = label
             addView(icon(context, glyph, R.color.ink), FrameLayout.LayoutParams(dp(context, 20f), dp(context, 20f), Gravity.CENTER))
-            setOnClickListener { onClick() }
+            once(this, onClick)
         }
 
-    /** Something to choose or to confirm, from the bottom of the screen. */
-    class Sheet(private val activity: Activity, title: String) {
+    /**
+     * Something to choose or to confirm. On a phone it comes up from the bottom, and is also put away by pulling it
+     * down; on a tablet it is in the middle. A touch anywhere else closes it, the same as going back.
+     *
+     * One that has just appeared takes no touches: the second of a double one on "Apagar" would land on the
+     * "Apagar" that confirms it. Nor does the screen under one that has just gone ([justClosed]).
+     */
+    class Sheet(private val activity: Activity, title: String, about: String = "") {
+        private val wide = activity.resources.configuration.screenWidthDp >= 600
         private val dialog = Dialog(activity, R.style.Theme_Enlace_Sheet)
+        private var born = 0L
         private val rows = column(activity).apply {
             background = rounded(activity, R.color.card, 28f)
             val side = dp(activity, 20f)
-            setPadding(side, side, side, side)
-            addView(text(activity, title, 19f, R.color.ink, bold = true))
+            setPadding(side, dp(activity, if (wide) 20f else 10f), side, side)
+            if (!wide) addView(View(activity).apply { background = rounded(activity, R.color.muted, 2f); alpha = 0.4f },
+                place(activity, dp(activity, 36f), dp(activity, 4f)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            addView(text(activity, title, 19f, R.color.ink, bold = true), place(activity, -1, -2, top = if (wide) 0f else 12f))
+            if (about.isNotEmpty()) addView(text(activity, about, 14f, R.color.muted), place(activity, -1, -2, top = 6f))
+            isClickable = true  // a touch on its own surface is not a touch beside it
         }
 
-        fun line(glyph: String, label: String, onClick: () -> Unit) = apply {
+        /** A few things to do, side by side: an icon over a word. */
+        fun tiles(vararg all: Triple<String, String, () -> Unit>) = apply {
             rows.addView(row(activity).apply {
-                minimumHeight = dp(activity, 54f)
-                addView(icon(activity, glyph, R.color.ink), place(activity, dp(activity, 22f), dp(activity, 22f)))
-                addView(text(activity, label, 16f, R.color.ink), place(activity, 0, -2, 1f, start = 16f))
-                setOnClickListener { dialog.dismiss(); onClick() }
-            }, place(activity, -1, -2, top = if (rows.childCount == 1) 8f else 0f))
+                all.forEachIndexed { i, (glyph, label, onClick) ->
+                    addView(column(activity).apply {
+                        gravity = Gravity.CENTER
+                        minimumHeight = dp(activity, 88f)
+                        background = touchable(activity, R.color.field, 20f)
+                        addView(icon(activity, glyph, R.color.ink), place(activity, dp(activity, 24f), dp(activity, 24f)))
+                        addView(text(activity, label, 14f, R.color.ink, bold = true).apply { maxLines = 1 }, place(activity, -2, -2, top = 9f))
+                        contentDescription = label
+                        setOnClickListener { leave(onClick) }
+                    }, place(activity, 0, -2, 1f, start = if (i == 0) 0f else 10f))
+                }
+            }, place(activity, -1, -2, top = 16f))
         }
 
         fun choice(label: String, onClick: () -> Unit) = apply {
             rows.addView(row(activity).apply {
-                addView(button(activity, Strings.CANCEL, false) { dialog.dismiss() }, place(activity, 0, -2, 1f))
-                addView(button(activity, label, true) { dialog.dismiss(); onClick() }, place(activity, 0, -2, 1f, start = 10f))
+                addView(button(activity, Strings.CANCEL, false) { leave {} }, place(activity, 0, -2, 1f))
+                addView(button(activity, label, true) { leave(onClick) }, place(activity, 0, -2, 1f, start = 10f))
             }, place(activity, -1, -2, top = 20f))
         }
 
+        private fun leave(then: () -> Unit) {
+            if (!dialog.isShowing || SystemClock.uptimeMillis() - born < TWICE) return
+            dialog.dismiss()
+            then()
+        }
+
         fun show() {
+            if (sheet?.isShowing == true || activity.isFinishing || activity.isDestroyed) return
+            sheet = dialog
+            dialog.setOnDismissListener {
+                if (sheet === dialog) sheet = null
+                closedAt = SystemClock.uptimeMillis()
+            }
             val edge = dp(activity, 12f)
-            dialog.setContentView(FrameLayout(activity).apply { setPadding(edge, 0, edge, edge); addView(rows) })
+            dialog.setContentView(Pull(activity, rows, !wide) { leave {} }.apply { setPadding(edge, edge, edge, edge); addView(rows) })
+            rows.postDelayed({ dialog.setCanceledOnTouchOutside(true) }, TWICE)
             dialog.window?.apply {
-                setGravity(Gravity.BOTTOM)
+                setGravity(if (wide) Gravity.CENTER else Gravity.BOTTOM)
                 setLayout(minOf(activity.resources.displayMetrics.widthPixels, dp(activity, 460f)), ViewGroup.LayoutParams.WRAP_CONTENT)
             }
             dialog.show()
+            born = SystemClock.uptimeMillis()
+        }
+    }
+
+    private var sheet: Dialog? = null
+    private var closedAt = -TWICE
+    val justClosed get() = SystemClock.uptimeMillis() - closedAt < TWICE
+
+    /** The screen goes for good (it was turned, say) and takes it along. */
+    fun closeSheet() {
+        sheet?.dismiss()
+        sheet = null
+    }
+
+    /** Around a sheet: a touch beside it closes it, and [down] it follows the finger, to leave past a third of its height or with a flick. */
+    @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
+    private class Pull(context: Context, private val sheet: View, private val down: Boolean, private val close: () -> Unit) : FrameLayout(context) {
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private val flick = dp(context, 600f)
+        private val speed = VelocityTracker.obtain()
+        private var from = 0f
+        private var pulling = false  // or else the finger is beside the sheet: what is on it answers by itself
+
+        override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) { from = event.y; pulling = false; speed.clear() }
+            speed.addMovement(event)
+            pulling = down && event.actionMasked == MotionEvent.ACTION_MOVE && event.y - from > slop
+            return pulling
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            speed.addMovement(event)
+            val pulled = if (pulling) maxOf(0f, event.y - from) else 0f
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> sheet.translationY = pulled
+                MotionEvent.ACTION_CANCEL -> back()
+                MotionEvent.ACTION_UP -> {
+                    speed.computeCurrentVelocity(1000)
+                    if (!pulling || pulled > sheet.height / 3 || pulled > slop && speed.yVelocity > flick) close()
+                    else back()
+                }
+            }
+            return true
+        }
+
+        private fun back() { sheet.animate().translationY(0f).setDuration(160).start() }
+
+        override fun onDetachedFromWindow() {
+            super.onDetachedFromWindow()
+            speed.recycle()
         }
     }
 }
@@ -203,6 +326,7 @@ class LevelBar(context: Context, private val name: String, private val lowest: I
     private var glyph = "dot"
     private var downX = 0f
     private var downY = 0f
+    private val once = Ui.Once()
     var dragging = false
         private set
 
@@ -261,7 +385,7 @@ class LevelBar(context: Context, private val name: String, private val lowest: I
 
     private fun performClick(x: Float) {
         performClick()
-        if (x < Ui.dp(context, 50f)) onIcon() else move(x)
+        if (x < Ui.dp(context, 50f)) once(onIcon) else move(x)
     }
 
     private fun move(x: Float) {
