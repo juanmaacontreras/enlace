@@ -19,22 +19,23 @@ import android.widget.TextView
 import androidx.core.graphics.PathParser
 
 /**
- * The look, in one place: Nord, the palette the desktop and the other apps
+ * The look, in one place: the colours of the desktop and the other apps
  * use. Screens are built in code from these pieces; use them instead of
  * styling a view by hand.
  */
 object Ui {
-    const val BG = 0xFF2E3440.toInt()
-    const val SURFACE = 0xFF3B4252.toInt()
-    const val RAISED = 0xFF434C5E.toInt()
-    const val MUTED = 0xFF4C566A.toInt()
-    const val DIM = 0xFF9AA4B6.toInt()
-    const val TEXT = 0xFFD8DEE9.toInt()
-    const val BRIGHT = 0xFFECEFF4.toInt()
-    const val ACCENT = 0xFF81A1C1.toInt()
+    const val BG = 0xFF19191B.toInt()
+    const val SURFACE = 0xFF27272A.toInt()
+    const val RAISED = 0xFF2F3133.toInt()
+    const val MUTED = 0xFF3E3E40.toInt()
+    const val DIM = 0xFF9D9EA0.toInt()
+    const val TEXT = 0xFFDADBDD.toInt()
+    const val BRIGHT = 0xFFF0F1F3.toInt()
+    const val ACCENT = 0xFFBDBEC0.toInt()
     const val RED = 0xFFBF616A.toInt()
     const val GREEN = 0xFFA3BE8C.toInt()
     const val YELLOW = 0xFFEBCB8B.toInt()
+    const val BLUE = 0xFF81A1C1.toInt()  // a pen of the whiteboard, whatever the accent is: estilo:keep
 
     fun dp(context: Context, value: Float): Int =
         (value * context.resources.displayMetrics.density + 0.5f).toInt()
