@@ -28,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.PathParser
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /**
@@ -122,6 +123,91 @@ object Ui {
             background = touchable(context, if (on) R.color.accent else R.color.card, 28f)
         }
     }
+
+    /**
+     * What the screen is about when there is only one thing to do: a big round button with a word under it. It is
+     * not a card on purpose: in the place of [Hero], which is the microphone, nobody takes one for the other.
+     */
+    @SuppressLint("ViewConstructor")
+    class Dial(context: Context, private val glyph: String) : LinearLayout(context) {
+        private val ring = Ring(context)
+        private val icon = View(context)
+        private val button = FrameLayout(context).apply {
+            addView(ring, FrameLayout.LayoutParams(-1, -1))
+            addView(icon, FrameLayout.LayoutParams(dp(context, 40f), dp(context, 40f), Gravity.CENTER))
+        }
+        private val title = text(context, "", 17f, R.color.ink, bold = true)
+        private val about = text(context, "", 13f, R.color.muted).apply { gravity = Gravity.CENTER }
+
+        init {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(context, 14f), 0, dp(context, 18f))
+            addView(button, place(context, dp(context, 104f), dp(context, 104f)))
+            addView(title, place(context, -2, -2, top = 14f))
+            addView(about, place(context, -2, -2, top = 2f))
+        }
+
+        /** It can be touched, the button and not what is around it; [label] is what that does, in full. */
+        fun ready(what: String, more: String, label: String, onClick: () -> Unit) {
+            say(what, more, R.color.on_accent, touchable(context, R.color.accent, 52f))
+            once(button, onClick)
+            button.contentDescription = label
+        }
+
+        /** It is at it since [from], and it usually [takes] that long. */
+        fun busy(what: String, more: String, from: Long, takes: Long) {
+            say(what, more, R.color.ink, null)
+            ring.show(from, takes)
+        }
+
+        /** It can not. */
+        fun idle(what: String, more: String) = say(what, more, R.color.muted, rounded(context, R.color.card, 52f))
+
+        private fun say(what: String, more: String, ink: Int, under: Drawable?) {
+            title.text = what
+            about.text = more
+            about.visibility = if (more.isEmpty()) GONE else VISIBLE
+            icon.background = Icons.drawable(glyph, context.getColor(ink))
+            button.background = under
+            button.setOnClickListener(null)
+            button.isClickable = false
+            button.contentDescription = null
+            ring.visibility = GONE
+        }
+    }
+
+    /** Fills with the time, ever slower: at [takes] it is nearly there, and never full before it is done. */
+    @SuppressLint("ViewConstructor")
+    private class Ring(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = dp(context, 5f).toFloat()
+        }
+        private val box = RectF()
+        private var from = 0L
+        private var takes = 1L
+
+        fun show(from: Long, takes: Long) {
+            this.from = from
+            this.takes = takes
+            visibility = VISIBLE
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val half = paint.strokeWidth / 2
+            box.set(half, half, width - half, height - half)
+            paint.color = context.getColor(R.color.field)
+            canvas.drawOval(box, paint)
+            paint.color = context.getColor(R.color.accent)
+            canvas.drawArc(box, -90f, 360 * filled(System.currentTimeMillis() - from, takes), false, paint)
+            postInvalidateDelayed(40)  // it stops by itself with the screen closed: nobody draws it
+        }
+    }
+
+    fun filled(past: Long, takes: Long): Float = 1 - exp(-2f * maxOf(0, past) / takes)
 
     /** Two touches closer than this are one, given twice. */
     const val TWICE = 450L

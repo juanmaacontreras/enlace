@@ -110,7 +110,16 @@ class ScreensTest {
             val file = File.createTempFile("item", null, context.cacheDir).apply { writeText(text) }
             Outbox.add(context, file, "text/plain", null)
         }
-        save("7-compu-apagada", open(25).window.decorView)
+        val off = open(25)
+        save("7-compu-apagada", off.window.decorView)
+        press(off.window.decorView, Strings.POWER_WAKE)
+        saveSheet(off, width, height, "$name-11-prender.png")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        ShadowDialog.getLatestDialog().window!!.decorView.let { sheet ->
+            ArrayList<View>().also { sheet.findViewsWithText(it, Strings.POWER_ON, View.FIND_VIEWS_WITH_TEXT) }.last().performClick()
+        }
+        Thread.sleep(6000)
+        save("12-prendiendo", off.window.decorView)
         close()
     }
 

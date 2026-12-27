@@ -39,7 +39,8 @@ class MainActivity : Activity() {
      * back. Without its answer ([heard] false) it may be on its way out, or may never have been told.
      */
     class Leaving(val line: String, val returns: Boolean, val heard: Boolean) {
-        private val until = System.currentTimeMillis() + if (returns) 120_000 else 60_000
+        val since = System.currentTimeMillis()
+        private val until = since + if (returns) 120_000 else 60_000
         var gone = false
             private set
 
@@ -66,6 +67,7 @@ class MainActivity : Activity() {
 
     /** The PC answers. While it is being looked for it counts as there: it nearly always is, and the screen does not jump. */
     val online get() = pc == Pc.ONLINE || pc == Pc.SEARCHING
+    val there get() = pc == Pc.ONLINE  // it does, and not only for all we know
     val away get() = pc == Pc.AWAY
     val off get() = pc == Pc.OFF
     var leaving: Leaving? = null
@@ -210,7 +212,7 @@ class MainActivity : Activity() {
     fun ask(header: JSONObject, onReply: (Protocol.Frame?) -> Unit) {
         if (!resumed) return  // something that was on its way when the screen was closed: there is no one to answer to
         val mine = visit
-        val there = pc == Pc.ONLINE  // if not, connect() is already at it
+        val there = there  // if not, connect() is already at it
         network.execute {
             val reply = if (!there && link == null) null else request(header)
             main.post {
@@ -255,7 +257,7 @@ class MainActivity : Activity() {
             val card = module.card(this) ?: continue
             val column = if (module.second) columns.last() else columns.first()
             // The big one fills its column when it lies beside another.
-            val fills = wide && card is Ui.Hero
+            val fills = wide && (card is Ui.Hero || card is Ui.Dial)
             column.addView(card, Ui.place(this, -1, if (fills) 0 else -2, if (fills) 1f else 0f, top = if (column.childCount == 0) 0f else GAP))
         }
         root.addView(Ui.row(this).apply {

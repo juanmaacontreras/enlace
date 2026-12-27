@@ -194,18 +194,46 @@ class PiecesTest {
         }
     }
 
-    @Test fun aSceneIsShownOnceItIsDone() = withBulb { screen, bulb ->
-        fun shows(text: String): Boolean {
-            repeat(60) {
-                val found = ArrayList<View>().also { screen.get().window.decorView.findViewsWithText(it, text, View.FIND_VIEWS_WITH_TEXT) }
-                if (found.isNotEmpty()) return true
-                Thread.sleep(50); pass(50)
-            }
-            return false
+    private fun ActivityController<MainActivity>.has(text: String) =
+        ArrayList<View>().also { get().window.decorView.findViewsWithText(it, text, View.FIND_VIEWS_WITH_TEXT) }.isNotEmpty()
+
+    private fun ActivityController<MainActivity>.shows(text: String): Boolean {
+        repeat(60) {
+            if (has(text)) return true
+            Thread.sleep(50); pass(50)
         }
-        assertTrue(shows(Strings.PC_OFF) && shows(Strings.percent(60)))  // that settled, nothing else draws it again
+        return false
+    }
+
+    @Test fun turningItOnAsksFirst() = withBulb { screen, _ ->
+        Prefs.putJson(context, "wake", JSONObject("""{"mac":"aa:bb:cc:dd:ee:ff","broadcast":"","wakes":true}"""))
+        fun touch() = screen.get().window.decorView.named(Strings.POWER_WAKE).performClick()
+        fun answer(label: String) = ShadowDialog.getLatestDialog().window!!.decorView.named(label).performClick()
+        assertTrue(screen.shows(Strings.POWER_ON))
+        touch(); touch(); answer(Strings.POWER_ON)  // three touches in a row: the last is on the question that has just come up
+        assertFalse("it turned on without being asked", screen.has(Strings.POWER_WAKING))
+        pass(500); answer(Strings.CANCEL)
+        assertFalse(ShadowDialog.getLatestDialog().isShowing)
+        assertFalse(screen.has(Strings.POWER_WAKING))
+        pass(500); touch(); pass(500); answer(Strings.POWER_ON); answer(Strings.POWER_ON)
+        assertTrue(screen.has(Strings.POWER_WAKING))
+        screen.pause().resume()  // he looks at something else and comes back
+        assertTrue("it forgot that it was turning on", screen.shows(Strings.POWER_WAKING))
+        assertFalse(screen.has(Strings.POWER_ON))
+        screen.pause().stop().destroy()
+    }
+
+    @Test fun theRingIsNeverFullBeforeItIsDone() {
+        assertEquals(0f, Ui.filled(-5_000, 30_000), 0f)  // the clock of the device was put back
+        assertEquals(0f, Ui.filled(0, 30_000), 0f)
+        assertEquals(0.86f, Ui.filled(30_000, 30_000), 0.01f)
+        assertTrue(Ui.filled(90_000, 30_000) < 1f)
+    }
+
+    @Test fun aSceneIsShownOnceItIsDone() = withBulb { screen, bulb ->
+        assertTrue(screen.shows(Strings.PC_OFF) && screen.shows(Strings.percent(60)))  // that settled, nothing else draws it again
         screen.get().window.decorView.named(Strings.LAMP_NIGHT).performClick()
-        assertTrue("the light changed and the screen did not say so", shows(Strings.percent(15)))
+        assertTrue("the light changed and the screen did not say so", screen.shows(Strings.percent(15)))
         assertEquals(1, bulb.written.size)
         screen.pause().stop().destroy()
     }
