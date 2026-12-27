@@ -24,12 +24,13 @@ permitirnos que esto falle", nor "fallos por usarla rápido".
   `enlace usage` counts a drag as one use.
 
 **Tried on the Android 14 emulator** with real touches on its touch screen, against a second service whose programs were
-stand-ins: each way of closing a sheet, phone and tablet; double touches; twelve openings in a hurry; off, on, restart, a
-PC that does not obey, one that hangs up just before the order; the microphone from the home screen, the tile and the
+stand-ins: each way of closing a sheet, phone and tablet; double touches; twelve openings in a hurry; off, on, restart,
+a PC that does not obey, one that hangs up just before the order; the microphone from the home screen, the tile and the
 app, 19 touches 0.55 to 1.3 s apart, with the app and the PC agreeing at the end; the light, its tile and its widget
-against the pretend bulb of the tests (`FakeBulb`), also with the PC gone; thousands of random touches 25 ms apart with the PC
-coming and going (`monkey -p com.enlace.app --throttle 25`: worth repeating after touching the screen's code). **Not checked:** the real PC off and on (it would have closed the session that was working),
-and any of it on his devices.
+against the pretend bulb of the tests (`FakeBulb`), also with the PC gone; thousands of random touches 25 ms apart with
+the PC coming and going (`monkey -p com.enlace.app --throttle 25`: worth repeating after touching the screen's code).
+**Not checked:** the real PC off and on (it would have closed the session that was working), and any of it on his
+devices.
 
 ## Redesign by what he uses (2026-12-27)
 
