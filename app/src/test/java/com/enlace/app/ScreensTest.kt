@@ -29,6 +29,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -45,6 +46,7 @@ class ScreensTest {
     private val out = System.getProperty("enlace.screens") ?: ""
     private val uri = System.getProperty("enlace.interop") ?: ""
 
+    private var showing: ActivityController<MainActivity>? = null
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
     @Test fun phoneDark() = draw("celu-oscuro")
@@ -60,7 +62,6 @@ class ScreensTest {
         Home.pretend = true
         val width = context.resources.displayMetrics.widthPixels
         val height = context.resources.displayMetrics.heightPixels
-        UpdateStage.quiet()  // the real GitHub would answer
         fun save(what: String, view: View) = saveView(view, width, height, "$name-$what.png")
         save("1-sin-vincular", open(2).window.decorView)
 
@@ -96,7 +97,8 @@ class ScreensTest {
             val file = File.createTempFile("item", null, context.cacheDir).apply { writeText(text) }
             Outbox.add(context, file, "text/plain", null)
         }
-        save("7-compu-apagada", open(70).window.decorView)
+        save("7-compu-apagada", open(25).window.decorView)
+        close()
     }
 
     private fun set(field: String, value: Any) = MicService::class.java.getDeclaredField(field)
@@ -104,12 +106,19 @@ class ScreensTest {
 
     /** Opens the main screen and waits for its network work to reach the views. */
     private fun open(ticks: Int): Activity {
-        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        close()
+        val activity = Robolectric.buildActivity(MainActivity::class.java).also { showing = it }.setup().get()
         repeat(ticks) {
             Thread.sleep(100)
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
         }
         return activity
+    }
+
+    /** One left open would go on into the next drawing, and hold its clock. */
+    private fun close() {
+        showing?.pause()?.stop()?.destroy()
+        showing = null
     }
 
     private fun layout(view: View, width: Int, height: Int) {

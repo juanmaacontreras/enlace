@@ -1,7 +1,6 @@
 package com.enlace.app.core
 
 import android.app.Activity
-import android.os.SystemClock
 
 /** Puts the update card in one of its steps, for the drawn screens. [percent] null: not downloading yet. */
 object UpdateStage {
@@ -11,8 +10,6 @@ object UpdateStage {
         UpdateCard.percent = percent ?: 0
         UpdateCard.show(activity, UpdateCard.Look.SYSTEM)
     }
-
-    fun quiet() { UpdateCard.askedAt = SystemClock.elapsedRealtime().coerceAtLeast(1) }
 
     fun clear() {
         UpdateCard.offered = 0
