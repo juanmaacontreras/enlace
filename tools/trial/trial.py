@@ -89,6 +89,11 @@ def crashes(): return sh("logcat -d -b crash,main | grep -E 'FATAL EXCEPTION|ANR
 
 POWER, MIC = (969, 209), (540, 560)
 
+def calm():
+    """Random touches can leave Android in airplane mode or in another size, and then nothing works: back to normal before each part."""
+    sh("cmd statusbar collapse; cmd statusbar disable-for-setup false; cmd connectivity airplane-mode disable; cmd notification set_dnd off; settings put system user_rotation 0; wm size reset; wm density reset; input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME")
+    if until(lambda: "ni{WIFI CONNECTED" in sh("dumpsys connectivity"), 20) is None: sys.exit("the simulated Android has no network: nothing to try")
+
 def setup():
     shutil.rmtree(T, ignore_errors=True)
     for d in ("bin", "state", "config/enlace", "mics"): (T / d).mkdir(parents=True)
@@ -124,7 +129,7 @@ def relink():
 def sheets(f, pc):
     launch(); time.sleep(3); f.tap(*POWER); time.sleep(0.9); shot("menu"); seen = nodes()
     check("the menu has its three tiles", all(where(x, seen) for x in ("Bloquear", "Reiniciar", "Apagar")), "")
-    off = where("Apagar", seen); handle = where("arch", seen)
+    off = where("Apagar", seen); handle = where("La compu", seen)
     f.tap(540, 700); time.sleep(0.6); check("closes by touching above it", not sheet()); check("and what was there is not pressed", not service())
     f.tap(*POWER); time.sleep(0.9); f.tap(12, off[1]); time.sleep(0.6); check("closes by touching beside it", not sheet())
     f.tap(*POWER); time.sleep(0.9); f.tap(540, 2390); time.sleep(0.6); check("closes by touching under it", not sheet())
@@ -170,10 +175,13 @@ def player(f, pc):
 
 def power(f, pc):
     launch(); time.sleep(3); f.tap(*MIC); time.sleep(2); check("microphone on before turning off", service())
-    f.tap(*POWER); time.sleep(0.9); f.tap(*where("Apagar")); time.sleep(0.9); f.tap(*where("Apagar"), times=2, gap=0.1); time.sleep(0.7)
+    f.tap(*POWER); time.sleep(0.9); f.tap(*where("Apagar"), times=9, gap=0.1); time.sleep(0.9); check("nine touches in a row on Apagar only ask", pc.asked == [] and "¿Apagar la compu?" in texts(), pc.asked); f.tap(*where("Apagar"), times=2, gap=0.1); time.sleep(0.7)
     check("turned off once", pc.asked == ["systemctl poweroff"], pc.asked); shot("leaving"); check("the microphone goes off with it", not service()); check("it says so", "Apagando…" in texts())
     pc.off(); took = until(lambda: "Prender la compu" in texts(), 15); check("then it can be turned on", took is not None, f"{took} s"); shot("off")
-    n = packets(); f.tap(*MIC, times=2, gap=0.1); time.sleep(0.7); first = packets() - n; check("Prender sends the signal", first >= 1, first); check("and says it is at it", "Prendiendo…" in texts()); shot("waking")
+    n = packets(); dial = where("Prender la compu"); f.tap(dial[0] - 380, dial[1]); f.tap(dial[0] + 380, dial[1]); time.sleep(0.6); check("beside the button, where the microphone was, nothing happens", not sheet() and packets() == n)
+    for times in (1, 2, 3, 5): f.tap(*dial, times=times, gap=0.1); time.sleep(0.9); check(f"touched {times} times it asks, and sends nothing", "¿Prender la compu?" in texts() and packets() == n, packets() - n); shot("ask-on"); f.tap(540, 300); time.sleep(0.8); check("and a touch elsewhere closes it", not sheet() and "Prendiendo…" not in texts() and packets() == n, packets() - n)
+    f.tap(*dial); time.sleep(0.9); f.tap(*where("Cancelar")); time.sleep(1.2); check("Cancelar leaves it off", not sheet() and packets() == n and "Prendiendo…" not in texts())
+    f.tap(*dial); time.sleep(0.9); f.tap(*where("Prender"), times=2, gap=0.1); time.sleep(0.7); first = packets() - n; check("Prender sends the signal", first >= 1, first); check("and says it is at it", "Prendiendo…" in texts()); shot("waking")
     time.sleep(9); more = packets() - n; check("again and again", more >= 3 * first, f"{first} then {more}")
     pc.forget(); pc.on(); took = until(lambda: "conectada" in texts(), 20); check("back on its own", took is not None, f"{took} s"); shot("back")
     time.sleep(4.5); n = packets(); time.sleep(5); check("and no more signals", packets() == n, packets() - n)
@@ -214,7 +222,7 @@ def tablet(f, pc):
 
 def comeback(f, pc):
     """Turned on from the app, which is then left and opened again."""
-    pc.off(); launch(); took = until(lambda: "Prender la compu" in texts(), 12); check("off is noticed", took is not None, f"{took} s"); f.tap(*MIC); time.sleep(1); n = packets(); sh("input keyevent HOME"); time.sleep(9); check("the signal goes on with the app closed", packets() > n, packets() - n)
+    pc.off(); launch(); took = until(lambda: "Prender la compu" in texts(), 12); check("off is noticed", took is not None, f"{took} s"); f.tap(*where("Prender la compu")); time.sleep(0.9); f.tap(*where("Prender")); time.sleep(1); n = packets(); sh("input keyevent HOME"); time.sleep(9); check("the signal goes on with the app closed", packets() > n, packets() - n)
     launch(); time.sleep(3); check("and it still says so on coming back", "Prendiendo…" in texts()); time.sleep(12); pc.on(); took = until(lambda: "conectada" in texts(), 20); check("it notices at once that it is on", took is not None and took < 9, f"{took} s")
 
 def light(f, pc):
@@ -251,9 +259,16 @@ def hurry(f, pc):
         if service(): sh(f"am start -f 0x10000000 -n {P}/.modules.mic.MicStartActivity > /dev/null"); time.sleep(1.2)
     check("all off at the end", not service() and pc.mics == 0, pc.mics)
 
+def alone(f, pc):
+    """The PC comes on by itself while the app is asking whether to turn it on, or he leaves the app in the middle of it."""
+    pc.off(); launch(); until(lambda: "Prender la compu" in texts(), 12); n = packets(); f.tap(*where("Prender la compu")); time.sleep(0.9); yes = where("Prender"); pc.on(); time.sleep(9); check("the question is still there", sheet())
+    f.tap(*yes); time.sleep(1.2); check("answered late, it sends nothing", packets() == n, packets() - n); took = until(lambda: "conectada" in texts(), 25); check("and the screen is the one of a PC that is on", took is not None and "Prendiendo…" not in texts(), f"{took} s"); shot("alone")
+    pc.off(); stop(); launch(); until(lambda: "Prender la compu" in texts(), 12); n = packets(); f.tap(*where("Prender la compu")); time.sleep(0.9); yes = where("Prender"); sh("input keyevent SLEEP"); time.sleep(0.8); sh("input keyevent WAKEUP; wm dismiss-keyguard"); time.sleep(0.5); f.tap(*yes); time.sleep(1.5)
+    check("the screen went off and on with the question open: Prender still turns it on", packets() > n, packets() - n); took = until(lambda: "Prendiendo…" in texts(), 8); check("and says so", took is not None, f"{took} s"); pc.on()
+
 def monkey(f, pc, seed):
     """Thousands of touches without looking, with the PC coming and going meanwhile."""
-    relink(); launch(); time.sleep(2.5); going = True
+    relink(); launch(); time.sleep(2.5); going = True; sh("cmd statusbar disable-for-setup true")  # not Android's own switches
     def comings():
         while going:
             time.sleep(2.5)
@@ -261,12 +276,12 @@ def monkey(f, pc, seed):
     t = threading.Thread(target=comings); t.start()
     out = sh(f"monkey -p {P} -s {seed} --throttle 25 --pct-touch 72 --pct-motion 16 --pct-rotation 4 --pct-appswitch 4 --pct-majornav 4 --pct-nav 0 --pct-trackball 0 --pct-syskeys 0 --pct-anyevent 0 --pct-flip 0 --pct-pinchzoom 0 4000", timeout=170); going = False; t.join()
     check(f"4000 quick random touches (seed {seed})", "Events injected: 4000" in out and "CRASH" not in out and "NOT RESPONDING" not in out, (out.strip().splitlines() or ["no output"])[-1]); print("        asked of the PC meanwhile:", len(pc.asked), flush=True)
-    sh("settings put system user_rotation 0"); sh("input keyevent HOME")
+    calm()
 
 if __name__ == "__main__":
     part = sys.argv[1]; start = time.time()
     if part == "setup": setup(); sys.exit()
-    sh("logcat -c -b all"); pc = PC(); pc.forget(); pc.on(); f = Finger()
+    calm(); sh("logcat -c -b all"); pc = PC(); pc.forget(); pc.on(); f = Finger()
     try: globals()[part](f, pc, *sys.argv[2:])
     finally:
         pc.off(silent=False); pc.silent(False); f.pipe.terminate()
