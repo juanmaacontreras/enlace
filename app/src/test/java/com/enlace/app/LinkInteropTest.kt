@@ -145,6 +145,13 @@ class LinkInteropTest {
                     link.sendRaw(head, frame, frame.size)
                     Thread.sleep(20)
                 }
+                // Nobody records here: it tells the device to rest, and to go on when a program does.
+                assertEquals("pause", link.read().type)
+                val recorder = ProcessBuilder("pw-record", "--target", "enlace-mic", "/dev/null").start()
+                val asked = System.nanoTime()
+                assertEquals("resume", link.read().type)
+                println("resumed after " + (System.nanoTime() - asked) / 1_000_000 + " ms")
+                recorder.destroy()
                 assertEquals("stopped", link.request(Messages.micStop()).type)
             }
         }

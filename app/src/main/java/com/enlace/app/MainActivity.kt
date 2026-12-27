@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     @Volatile private var link: Link? = null
     private var pc = Pc.SEARCHING
     private var resumed = false
+    private var tries = 0
+    private var hurryUntil = 0L
     private lateinit var root: LinearLayout
 
     /** The PC answers. While it is being looked for it counts as there: it nearly always is, and the screen does not jump. */
@@ -60,6 +62,7 @@ class MainActivity : Activity() {
         super.onResume()
         resumed = true
         pc = Pc.SEARCHING
+        tries = 0
         render()
         if (Prefs.pc(this) != null) {
             Modules.all.forEach { it.open(this) }
@@ -104,6 +107,7 @@ class MainActivity : Activity() {
         if (Prefs.pc(this) == null) return  // unlinked meanwhile
         val shared = link?.modules
         if (shared != null) Prefs.putModules(this, shared)
+        if (found == Pc.ONLINE) tries = 0
         if (found != pc) {
             pc = found
             render()
@@ -113,8 +117,20 @@ class MainActivity : Activity() {
         when (found) {
             Pc.ONLINE -> clock.postDelayed(::tick, TICK)
             Pc.UNAUTHORIZED -> Unit  // only pairing again helps
-            else -> clock.postDelayed(::connect, RETRY)
+            else -> clock.postDelayed(::connect, wait())
         }
+    }
+
+    /** Each look for a PC that is off keeps the radio busy: more and more apart, unless it is about to appear. */
+    private fun wait(): Long =
+        if (System.currentTimeMillis() < hurryUntil) RETRY else minOf(RETRY shl minOf(tries++, 4), RETRY_MOST)
+
+    /** The PC was just told to turn on. */
+    fun hurry(millis: Long) {
+        hurryUntil = System.currentTimeMillis() + millis
+        tries = 0
+        clock.removeCallbacksAndMessages(null)
+        clock.postDelayed(::connect, RETRY)
     }
 
     private fun tick() {
@@ -283,7 +299,8 @@ class MainActivity : Activity() {
     private companion object {
         const val GAP = 14f
         const val HOPE = 1500L
-        const val TICK = 3000L
+        const val TICK = 4000L
         const val RETRY = 3000L
+        const val RETRY_MOST = 40_000L
     }
 }

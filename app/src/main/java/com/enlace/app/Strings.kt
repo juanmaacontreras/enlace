@@ -34,6 +34,7 @@ object Strings {
     const val MIC_CONNECTING = "Conectando…"
     const val MIC_ON = "Micrófono prendido"
     const val MIC_ON_ABOUT = "Micrófono prendido · tocá para apagar"
+    const val MIC_RESTING = "En espera: ningún programa lo está usando"
     const val MIC_RECONNECTING = "Se cortó. Reconectando…"
     const val MIC_LOST = "Micrófono apagado: se perdió la conexión con la compu"
     const val MIC_IDLE = "Apagué el micrófono: hacía media hora que la compu no lo usaba"

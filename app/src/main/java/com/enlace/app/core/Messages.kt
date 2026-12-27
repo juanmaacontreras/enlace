@@ -28,6 +28,7 @@ object Messages {
     fun micStart(rate: Int, channels: Int): JSONObject = JSONObject()
         .put("module", "mic").put("type", "start")
         .put("format", "s16le").put("rate", rate).put("channels", channels)
+        .put("rests", true)  // it understands pause, resume and idle
 
     fun micAudio(): JSONObject = JSONObject().put("module", "mic").put("type", "audio")
 

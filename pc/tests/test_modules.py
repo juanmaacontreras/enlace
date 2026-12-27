@@ -330,19 +330,45 @@ def test_heard_looks_only_at_our_microphone():
     assert not mic.heard(sources, "") and not mic.heard("", "9\t84\t33")
 
 
-def test_mic_turns_off_only_when_nobody_listens(monkeypatch):
-    monkeypatch.setattr(mic, "IDLE_CHECK_SECONDS", 0.01)
-    monkeypatch.setattr(mic, "IDLE_SECONDS", 0.05)
+def test_mic_rests_wakes_and_turns_off(monkeypatch):
+    monkeypatch.setattr(mic, "PAUSE_SECONDS", 0.05)
+    monkeypatch.setattr(mic, "IDLE_SECONDS", 0.25)
+    monkeypatch.setattr(mic, "CHECK_SECONDS", 0.02)
     listening = {"pactl list short sources": "84\tenlace-mic", "pactl list short source-outputs": "9\t84\t1"}
     monkeypatch.setattr(mic.desktop, "run", fake_run(listening, []))
 
     async def scenario():
         one, session = mic.Mic(), FakeSession()
+        said = lambda: [m["type"] for m in session.sent]  # noqa: E731
+        one._events = lambda: asyncio.sleep(0)  # no announcements: it has to notice by itself
+        monkeypatch.setattr(one, "_change", lambda events, seconds: asyncio.sleep(min(seconds, 0.02)))
         one.owner = session
         one.watcher = asyncio.create_task(one._watch(session))
-        await asyncio.sleep(0.15)
-        assert session.sent == [] and one.owner is session
+        await asyncio.sleep(0.1)
+        assert said() == []
         listening["pactl list short source-outputs"] = ""
-        await asyncio.sleep(0.15)
-        assert session.sent == [FIXTURES["pc_sends"]["mic_idle"]] and one.owner is None
+        await asyncio.sleep(0.12)
+        assert said() == ["pause"]
+        listening["pactl list short source-outputs"] = "9\t84\t1"
+        await asyncio.sleep(0.06)
+        assert said() == ["pause", "resume"]
+        listening["pactl list short source-outputs"] = ""
+        await asyncio.sleep(0.4)
+        assert said() == ["pause", "resume", "pause", "idle"] and one.owner is None
+        assert session.sent[1:] == [FIXTURES["pc_sends"][name] for name in ("mic_resume", "mic_pause", "mic_idle")]
+    asyncio.run(scenario())
+
+
+def test_an_announcement_wakes_the_watch_at_once():
+    async def scenario():
+        events = await asyncio.create_subprocess_exec(
+            "sh", "-c", "echo \"Event 'new' on client #5\"; sleep 0.1; echo \"Event 'new' on source-output #7\"; sleep 5",
+            stdout=asyncio.subprocess.PIPE)
+        before = time.time()
+        await mic.Mic._change(events, 3)
+        events.terminate()
+        assert 0.05 < time.time() - before < 1
+        before = time.time()
+        await mic.Mic._change(None, 0.05)
+        assert time.time() - before < 1
     asyncio.run(scenario())

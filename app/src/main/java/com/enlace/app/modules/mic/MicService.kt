@@ -12,7 +12,6 @@ import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -44,10 +43,11 @@ class MicService : Service() {
 
     companion object {
         private const val RATE = 48000
-        private const val FRAME_BYTES = RATE / 50 * 2   // 20 ms of mono 16-bit
+        private const val FRAME_BYTES = RATE / 25 * 2   // 40 ms of mono 16-bit: every packet wakes the radio
         private const val STALL_MS = 5000L
         private const val MAX_RETRIES = 15
         private const val RETRY_MS = 2000L
+        private const val REST_CHECK_MS = 60_000L
         private const val ONGOING = 1
         private const val LOST = 2
         private const val CHANNEL = "mic"
@@ -60,6 +60,10 @@ class MicService : Service() {
         @Volatile var since = 0L
             private set
         @Volatile var level = 0f
+            private set
+
+        /** On, but no program on the PC is recording from it: nothing is captured or sent meanwhile. */
+        @Volatile var resting = false
             private set
 
         /** The loudness of 16-bit samples, by ear: a whisper shows and a shout does not go over. */
@@ -88,7 +92,7 @@ class MicService : Service() {
     @Volatile private var lastWrite = 0L
     private var worker: Thread? = null
     private var wake: PowerManager.WakeLock? = null
-    private var wifi: WifiManager.WifiLock? = null
+    private val gate = Object()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -108,6 +112,7 @@ class MicService : Service() {
 
     override fun onDestroy() {
         stopping = true
+        synchronized(gate) { gate.notifyAll() }
         link?.close()
         releaseLocks()
         setState(State.OFF)
@@ -116,6 +121,7 @@ class MicService : Service() {
 
     private fun shutDown() {
         stopping = true
+        synchronized(gate) { gate.notifyAll() }
         link?.close()          // unblocks a write stuck on a dead network
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -171,6 +177,7 @@ class MicService : Service() {
             if (record.state != AudioRecord.STATE_INITIALIZED) throw LinkException("no_microphone")
             record.startRecording()
 
+            resting = false
             setState(State.ON)
             notifyOngoing(Strings.MIC_ON + "  ·  " + opened.pc.name)
             onStreaming()
@@ -180,6 +187,12 @@ class MicService : Service() {
             val full = Protocol.head(header, FRAME_BYTES)
             val buffer = ByteArray(FRAME_BYTES)
             while (!stopping) {
+                if (resting) {
+                    record.stop()
+                    rest(opened)
+                    if (!stopping) record.startRecording()
+                    continue
+                }
                 val n = record.read(buffer, 0, buffer.size)
                 if (n <= 0) throw java.io.IOException("microphone stopped")
                 level = loudness(buffer, n)
@@ -198,13 +211,45 @@ class MicService : Service() {
         }
     }
 
-    /** The PC only speaks to say that nobody has used the microphone for a long while. */
+    /** Until the PC wants the sound again. A word now and then, to find out if it is gone. */
+    private fun rest(open: Link) = synchronized(gate) {
+        while (resting && !stopping) {
+            gate.wait(REST_CHECK_MS)
+            if (link == null) throw java.io.IOException("the PC hung up")
+            if (resting && !stopping) {
+                lastWrite = System.currentTimeMillis()
+                open.send(Messages.micAudio())
+                lastWrite = 0L
+            }
+        }
+    }
+
+    private fun setResting(now: Boolean) {
+        synchronized(gate) {
+            resting = now
+            level = 0f
+            gate.notifyAll()
+        }
+        main.post { MicModule.show(this) }
+    }
+
+    /** What the PC says while it listens: that no program is recording, that one is, or that it was enough. */
     private fun listen(open: Link) {
-        val idle = try { open.read().type == "idle" } catch (e: Exception) { false }
-        if (idle && !stopping) main.post {
-            notifyOver(Strings.MIC_IDLE)
-            shutDown()
-        } else open.close()
+        try {
+            while (!stopping) when (open.read().type) {
+                "pause" -> setResting(true)
+                "resume" -> setResting(false)
+                "idle" -> {
+                    main.post { if (!stopping) { notifyOver(Strings.MIC_IDLE); shutDown() } }
+                    return
+                }
+            }
+        } catch (e: Exception) {
+            // It hung up: the capture has to find out, also if it is resting.
+            open.close()
+            if (link === open) link = null
+            synchronized(gate) { gate.notifyAll() }
+        }
     }
 
     /**
@@ -214,7 +259,7 @@ class MicService : Service() {
     private fun watch(opened: Link) {
         try {
             while (!stopping) {
-                Thread.sleep(1000)
+                Thread.sleep(if (resting) REST_CHECK_MS / 2 else 1000)
                 val since = lastWrite
                 if (since != 0L && System.currentTimeMillis() - since > STALL_MS) {
                     opened.close()
@@ -288,17 +333,12 @@ class MicService : Service() {
     }
 
     private fun holdLocks() {
+        // Only the processor. The Wi-Fi may doze between packets: this only sends, and sending wakes it.
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "enlace:mic").apply { acquire() }
-        @Suppress("DEPRECATION")
-        val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                   else WifiManager.WIFI_MODE_FULL_HIGH_PERF
-        wifi = applicationContext.getSystemService(WifiManager::class.java)
-            .createWifiLock(mode, "enlace:mic").apply { acquire() }
     }
 
     private fun releaseLocks() {
         runCatching { wake?.takeIf { it.isHeld }?.release() }
-        runCatching { wifi?.takeIf { it.isHeld }?.release() }
     }
 }

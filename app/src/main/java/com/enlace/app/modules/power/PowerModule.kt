@@ -45,6 +45,7 @@ object PowerModule : Module {
         hero.setOnClickListener {
             askedAt = System.currentTimeMillis()
             show()
+            activity.hurry(PATIENCE)
             hero.postDelayed(::show, PATIENCE)
             thread(name = "enlace-wake") { wake(way.optString("mac"), way.optString("broadcast")) }
         }

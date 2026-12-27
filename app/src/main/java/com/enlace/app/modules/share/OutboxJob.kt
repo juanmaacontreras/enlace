@@ -2,6 +2,8 @@ package com.enlace.app.modules.share
 
 import android.app.job.JobParameters
 import android.app.job.JobService
+import com.enlace.app.core.Home
+import com.enlace.app.core.Prefs
 import kotlin.concurrent.thread
 
 /**
@@ -13,7 +15,8 @@ import kotlin.concurrent.thread
 class OutboxJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread(name = "enlace-outbox") {
-            Sender.flush(applicationContext)
+            // Any other Wi-Fi: not even a knock.
+            if (Home.at(applicationContext, Prefs.pc(applicationContext)?.host.orEmpty())) Sender.flush(applicationContext)
             if (Outbox.count(applicationContext) > 0) Outbox.schedule(applicationContext, RETRY_MS)
             jobFinished(params, false)
         }

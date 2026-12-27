@@ -44,10 +44,10 @@ A device opens one connection per job (the screen, a share, the microphone strea
 
 | Module | Device sends | PC answers |
 |---|---|---|
-| `mic` | `start` `{format:"s16le", rate:48000\|44100\|16000, channels:1\|2}` | `started`, or error `unsupported_format` / `no_audio_server` |
+| `mic` | `start` `{format:"s16le", rate:48000\|44100\|16000, channels:1\|2, rests?:true}` | `started`, or error `unsupported_format` / `no_audio_server` |
 | | `audio` + body: raw PCM, any length | nothing (dropped if the PC falls behind) |
 | | `stop` | `stopped` |
-| | | `idle`, on its own: nobody recorded from it for 30 minutes, the PC turned it off and so does the app |
+| | | on its own, only if `start` said `rests`: `pause` when no program is recording from it (the device stops capturing), `resume` the moment one does, `idle` after 30 minutes paused (the PC turned it off and so does the app) |
 | `lamp` | `get` | `state` `{name?, reachable?, on, brightness, temp, direct?:{id,key,ip,version}}`; only `reachable:false` if the bulb does not answer, nothing if there is none. `direct` is what the device needs to talk to the bulb with the PC off |
 | | `set` `{on?, brightness?, temp?}` (0–100) | `state` after the change |
 | `sound` | `get` | `state` `{volume, muted, player?:{title,artist,app,playing}}` |

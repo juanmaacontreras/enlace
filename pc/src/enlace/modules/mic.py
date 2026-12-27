@@ -5,8 +5,9 @@ The device sends raw PCM frames. They are piped into `pw-cat` running as an
 source, not a monitor: Chromium hides monitors). The node exists exactly as
 long as the process, so there is nothing to unload afterwards.
 
-A microphone left on drains the device all night, so when nothing on the PC
-has listened to it for a while it is turned off, on both sides.
+Capturing and sending is what drains the device, so while no program here is
+recording from the node the device is told to rest, and to go on the moment one
+starts. After half an hour of rest the microphone is turned off, on both sides.
 
 Does not: process the audio (no gain, no noise suppression; whatever records
 does its own), or keep anything on disk.
@@ -28,7 +29,8 @@ RATES = (48000, 44100, 16000)
 MAX_BACKLOG_SECONDS = 0.1
 F_SETPIPE_SZ = 1031
 IDLE_SECONDS = 30 * 60
-IDLE_CHECK_SECONDS = 60
+PAUSE_SECONDS = 10  # programs let go of the microphone and take it again when they start
+CHECK_SECONDS = 60  # in case an event was missed; five without events at all
 
 
 def heard(sources: str, outputs: str) -> bool:
@@ -101,7 +103,8 @@ class Mic(Module):
             self.previous_default = default.strip()
             await self._use(NODE)
             self.started_at = time.time()
-            self.watcher = asyncio.create_task(self._watch(session))
+            if header.get("rests"):  # an app from before this would go on, deaf to being turned off
+                self.watcher = asyncio.create_task(self._watch(session))
             await session.send({"module": self.name, "type": "started"})
             await desktop.notify("Microphone", f"{session.name} connected")
         else:
@@ -127,19 +130,53 @@ class Mic(Module):
             await desktop.run("pactl", "move-source-output", line.split("\t")[0], source)
 
     async def _watch(self, session):
-        """Turns the microphone off when nothing has listened for IDLE_SECONDS."""
-        last = time.time()
-        while session is self.owner:
-            await asyncio.sleep(IDLE_CHECK_SECONDS)
-            _, sources = await desktop.run("pactl", "list", "short", "sources")
-            _, outputs = await desktop.run("pactl", "list", "short", "source-outputs")
-            if heard(sources, outputs):
-                last = time.time()
-            elif time.time() - last >= IDLE_SECONDS and session is self.owner:
-                self.watcher = None  # so that stopping does not cancel this very task
-                await session.send({"module": self.name, "type": "idle"})
-                await self._stop()
-                return
+        """Tells the device when it is being listened to and when it may rest."""
+        events = await self._events()
+        last, resting = time.time(), False
+        try:
+            while session is self.owner:
+                _, sources = await desktop.run("pactl", "list", "short", "sources")
+                _, outputs = await desktop.run("pactl", "list", "short", "source-outputs")
+                quiet = 0 if heard(sources, outputs) else time.time() - last
+                if not quiet:
+                    last = time.time()
+                    if resting:
+                        await session.send({"module": self.name, "type": "resume"})
+                    resting = False
+                elif quiet >= IDLE_SECONDS:
+                    self.watcher = None  # so that stopping does not cancel this very task
+                    await session.send({"module": self.name, "type": "idle"})
+                    await self._stop()
+                    return
+                elif not resting and quiet >= PAUSE_SECONDS:
+                    resting = True
+                    await session.send({"module": self.name, "type": "pause"})
+                await self._change(events, CHECK_SECONDS if resting or not quiet else PAUSE_SECONDS - quiet)
+        finally:
+            if events is not None and events.returncode is None:
+                events.terminate()
+
+    @staticmethod
+    async def _events():
+        """PulseAudio's own announcements: nothing is asked again and again."""
+        try:
+            return await asyncio.create_subprocess_exec(
+                "pactl", "subscribe", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        except OSError:
+            return None
+
+    @staticmethod
+    async def _change(events, seconds: float):
+        """Until a program starts or stops recording from something, or [seconds] go by."""
+        async def announced():
+            while line := await events.stdout.readline():
+                if b"source-output" in line:
+                    return
+            await asyncio.sleep(5)  # it died: look every now and then
+        try:
+            await asyncio.wait_for(announced() if events else asyncio.sleep(5), seconds)
+        except asyncio.TimeoutError:
+            pass
 
     def _audio(self, session, body):
         if session is not self.owner or self.proc is None or not body:

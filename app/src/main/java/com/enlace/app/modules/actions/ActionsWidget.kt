@@ -76,8 +76,14 @@ class ActionsWidget : AppWidgetProvider() {
         private val LIGHT_STEPS = intArrayOf(R.id.light_1, R.id.light_2, R.id.light_3, R.id.light_4, R.id.light_5)
         private val SOUND_STEPS = intArrayOf(R.id.sound_1, R.id.sound_2, R.id.sound_3, R.id.sound_4, R.id.sound_5)
 
-        /** Something it shows changed. */
+        private var drawn = ""
+
+        /** Something it shows may have changed. Drawing it wakes the launcher: only if it did. */
         fun redraw(context: Context) {
+            val now = listOf(MicService.state != MicService.State.OFF, Lamp.last(context),
+                SoundModule.last(context)?.run { optInt("volume") to optBoolean("muted") }).toString()
+            if (now == drawn) return
+            drawn = now
             val manager = AppWidgetManager.getInstance(context) ?: return
             val ids = manager.getAppWidgetIds(ComponentName(context, ActionsWidget::class.java))
             if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(context))

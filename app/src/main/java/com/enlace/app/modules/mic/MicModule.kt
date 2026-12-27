@@ -70,7 +70,7 @@ object MicModule : Module {
             MicService.State.OFF -> card.show(Strings.MIC, Strings.MIC_TURN_ON, false)
             MicService.State.CONNECTING -> card.show(Strings.MIC, Strings.MIC_CONNECTING, false)
             MicService.State.ON -> {
-                card.show(Strings.clock((SystemClock.elapsedRealtime() - MicService.since) / 1000), Strings.MIC_ON_ABOUT, true)
+                card.show(Strings.clock((SystemClock.elapsedRealtime() - MicService.since) / 1000), if (MicService.resting) Strings.MIC_RESTING else Strings.MIC_ON_ABOUT, true)
                 clock.removeCallbacksAndMessages(null)
                 clock.postDelayed(::draw, 1000)
             }
