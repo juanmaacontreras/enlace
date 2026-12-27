@@ -278,13 +278,23 @@ object Ui {
      * Something to choose or to confirm. On a phone it comes up from the bottom, and is also put away by pulling it
      * down; on a tablet it is in the middle. A touch anywhere else closes it, the same as going back.
      *
-     * One that has just appeared takes no touches: the second of a double one on "Apagar" would land on the
-     * "Apagar" that confirms it. Nor does the screen under one that has just gone ([justClosed]).
+     * Of touches in a row it takes none until they stop: they began on what was there before, and one on "Apagar"
+     * would land on the "Apagar" that confirms it. Nor does the screen under one that has just gone ([late]).
      */
     class Sheet(private val activity: Activity, title: String, about: String = "") {
         private val wide = activity.resources.configuration.screenWidthDp >= 600
-        private val dialog = Dialog(activity, R.style.Theme_Enlace_Sheet)
-        private var born = 0L
+        private var touched = 0L  // the last time or, before any, when it appeared
+        private var deaf = false
+        private val dialog = object : Dialog(activity, R.style.Theme_Enlace_Sheet) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    val now = SystemClock.uptimeMillis()
+                    deaf = now - touched < TWICE
+                    touched = now
+                }
+                return deaf || super.dispatchTouchEvent(event)
+            }
+        }
         private val rows = column(activity).apply {
             background = rounded(activity, R.color.card, 28f)
             val side = dp(activity, 20f)
@@ -321,7 +331,7 @@ object Ui {
         }
 
         private fun leave(then: () -> Unit) {
-            if (!dialog.isShowing || SystemClock.uptimeMillis() - born < TWICE) return
+            if (!dialog.isShowing) return
             dialog.dismiss()
             then()
         }
@@ -335,19 +345,26 @@ object Ui {
             }
             val edge = dp(activity, 12f)
             dialog.setContentView(Pull(activity, rows, !wide) { leave {} }.apply { setPadding(edge, edge, edge, edge); addView(rows) })
-            rows.postDelayed({ dialog.setCanceledOnTouchOutside(true) }, TWICE)
+            dialog.setCanceledOnTouchOutside(true)
             dialog.window?.apply {
                 setGravity(if (wide) Gravity.CENTER else Gravity.BOTTOM)
                 setLayout(minOf(activity.resources.displayMetrics.widthPixels, dp(activity, 460f)), ViewGroup.LayoutParams.WRAP_CONTENT)
             }
             dialog.show()
-            born = SystemClock.uptimeMillis()
+            touched = SystemClock.uptimeMillis()
         }
     }
 
     private var sheet: Dialog? = null
     private var closedAt = -TWICE
-    val justClosed get() = SystemClock.uptimeMillis() - closedAt < TWICE
+
+    /** Is a touch on the screen one of those that closed a sheet, still going on? */
+    fun late(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (now - closedAt >= TWICE) return false
+        closedAt = now
+        return true
+    }
 
     /** The screen goes for good (it was turned, say) and takes it along. */
     fun closeSheet() {

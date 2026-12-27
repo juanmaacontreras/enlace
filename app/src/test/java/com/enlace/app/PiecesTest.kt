@@ -104,11 +104,12 @@ class PiecesTest {
         pass(500)
         sheet.touch(200f, 45f)  // its title
         assertTrue("nor by touching the sheet itself", sheet.isShowing)
+        pass(500)
         sheet.touch(200f, -400f)
         assertFalse("above it", sheet.isShowing)
-        assertTrue(Ui.justClosed)
+        assertTrue(Ui.late())
         pass(500)
-        assertFalse(Ui.justClosed)
+        assertFalse(Ui.late())
 
         val other = sheet { it.choice("Apagar") {} }
         pass(500)
@@ -141,9 +142,10 @@ class PiecesTest {
         val activity = activity()
         Ui.Sheet(activity, "arch").tiles(Triple("power", "Apagar") { Ui.Sheet(activity, "¿Apagar?").choice("Apagar") { off++ }.show() }).show()
         pass(500)
-        fun press() = ShadowDialog.getLatestDialog().window!!.decorView.named("Apagar").performClick()
-        press(); pass(100); press()
-        assertEquals(0, off)
+        fun press() = ShadowDialog.getLatestDialog().press("Apagar")
+        repeat(9) { press(); pass(100) }  // nearly a second of them, each on the "Apagar" there is by then
+        assertEquals("he was in a hurry and it turned off without being asked", 0, off)
+        repeat(9) { ShadowDialog.getLatestDialog().touch(200f, -400f); pass(100) }
         assertTrue("the question is still there", ShadowDialog.getLatestDialog().isShowing)
         pass(500); press(); press()
         assertEquals("and answered once", 1, off)
@@ -208,7 +210,7 @@ class PiecesTest {
     @Test fun turningItOnAsksFirst() = withBulb { screen, _ ->
         Prefs.putJson(context, "wake", JSONObject("""{"mac":"aa:bb:cc:dd:ee:ff","broadcast":"","wakes":true}"""))
         fun touch() = screen.get().window.decorView.named(Strings.POWER_WAKE).performClick()
-        fun answer(label: String) = ShadowDialog.getLatestDialog().window!!.decorView.named(label).performClick()
+        fun answer(label: String) = ShadowDialog.getLatestDialog().press(label)
         assertTrue(screen.shows(Strings.POWER_ON))
         touch(); touch(); answer(Strings.POWER_ON)  // three touches in a row: the last is on the question that has just come up
         assertFalse("it turned on without being asked", screen.has(Strings.POWER_WAKING))
@@ -258,6 +260,14 @@ class PiecesTest {
     private val Dialog.height get() = window!!.decorView.height
 
     private fun Dialog.touch(x: Float, y: Float) = drag(x, y, y, 50)
+
+    /** A finger in the middle of what is called [label]. */
+    private fun Dialog.press(label: String) {
+        shadowOf(Looper.getMainLooper()).idle()
+        val place = IntArray(2).also { window!!.decorView.named(label).getLocationInWindow(it) }
+        val view = window!!.decorView.named(label)
+        touch(place[0] + view.width / 2f, place[1] + view.height / 2f)
+    }
 
     private fun Dialog.drag(x: Float, from: Float, to: Float, millis: Long) {
         val start = SystemClock.uptimeMillis()

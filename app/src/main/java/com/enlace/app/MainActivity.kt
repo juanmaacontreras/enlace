@@ -117,9 +117,9 @@ class MainActivity : Activity() {
         network.shutdown()  // what was queued, like hanging up, still runs
     }
 
-    /** The second touch of a double one on a sheet that has just closed is not for what was under it. */
+    /** The touches that go on after closing a sheet are not for what was under it. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) deaf = Ui.justClosed
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) deaf = Ui.late()
         return deaf || super.dispatchTouchEvent(event)
     }
 
