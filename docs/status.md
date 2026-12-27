@@ -23,7 +23,14 @@ waits to be shared is not tried from other networks. Not measured on a device: c
 
 Checked: PC and app tests; `tools/interop.sh --lamp`, which reads the real bulb and writes to it with the app's own
 code, without the PC; a second connection to the bulb while one is open; `tools/screens.sh` in both themes and on the
-tablet. **Not checked on a device:** any of it. In particular:
+tablet.
+
+**On an Android 14 emulator**, the published v27 linked to a second service whose programs were stand-ins: the microphone
+streams (96 kB/s), rests after 10 s with nobody recording (nothing sent), comes back, goes on with the app closed, and
+turns off by touch and from its tile; the volume bar; lock; the question before shutting down; the PC gone. The update
+card: a build numbered 2 became v27 by itself, also the first time, when Android asks for its permission. Cuaderno,
+Bitácora and Atril, renumbered the same way, got to the system's installer; Cerebro only opens (its releases need his
+Google account). **Not checked on his devices:** any of it. In particular:
 
 - "Prender la compu": the network card is set (`nmcli … wake-on-lan magic`, in the dotfiles' `bootstrap`), but the BIOS
   may cut its power while off: ErP disabled and wake-on-LAN / "Power On By PCI-E" enabled (Gigabyte A520M K V2).
