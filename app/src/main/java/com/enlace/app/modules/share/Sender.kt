@@ -68,8 +68,11 @@ object Sender {
         return if (clipboard) Strings.SHARE_CLIPBOARD_DONE else Strings.SHARE_SAVED
     }
 
-    /** Delivers what waits in [Outbox], oldest first, and returns how many arrived. Blocks. */
-    fun flush(context: Context): Int {
+    /**
+     * Delivers what waits in [Outbox], oldest first, and returns how many arrived. Blocks. One at a time: the screen
+     * opened twice in a row, or the system's job at that moment, would deliver the same things again.
+     */
+    @Synchronized fun flush(context: Context): Int {
         val waiting = Outbox.list(context)
         if (waiting.isEmpty()) return 0
         val link = try { Link.open(context, Modules.names) } catch (e: LinkException) { return 0 }

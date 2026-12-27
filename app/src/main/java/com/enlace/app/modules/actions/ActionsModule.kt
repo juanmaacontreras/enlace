@@ -35,7 +35,7 @@ object ActionsModule : Module {
                 it.weightSum = COLUMNS.toFloat()
                 card.addView(it, Ui.place(activity, -1, -2, top = if (i == 0) 14f else 8f))
             }
-            row!!.addView(Ui.chip(activity, action.optString("icon"), action.optString("label")) { run(activity, action.optString("id")) },
+            row!!.addView(Ui.Chip(activity, action.optString("icon"), action.optString("label")) { run(activity, action.optString("id")) },
                 Ui.place(activity, 0, -2, 1f, start = if (i % COLUMNS == 0) 0f else 8f))
         }
         return card

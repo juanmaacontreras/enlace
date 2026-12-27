@@ -47,7 +47,7 @@ class Lamp(Module):
             await session.send(out)
         elif kind == "set" and (wanted := self._wanted(header)) is not None:
             state = await self._try(lamps.apply, lamp, **wanted) if lamp else None
-            usage.record(session, self.name, "set", id="+".join(sorted(wanted)))
+            usage.record(session, self.name, "set", drag=True, id="+".join(sorted(wanted)))
             await session.send(answer(lamp, state))
         else:
             await session.send({"type": "error", "code": "bad_request", "module": self.name})

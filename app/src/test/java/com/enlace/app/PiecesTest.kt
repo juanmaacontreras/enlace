@@ -1,7 +1,10 @@
 package com.enlace.app
 
+import android.app.Activity
+import android.app.Dialog
 import android.content.Context
 import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -9,7 +12,9 @@ import com.enlace.app.core.Home
 import com.enlace.app.core.Pc
 import com.enlace.app.core.Prefs
 import com.enlace.app.modules.actions.ActionsWidget
+import com.enlace.app.modules.lamp.Bulb
 import com.enlace.app.modules.lamp.Lamp
+import com.enlace.app.modules.lamp.LampModule
 import com.enlace.app.modules.lamp.LampState
 import com.enlace.app.modules.mic.MicService
 import com.enlace.app.modules.power.PowerModule
@@ -22,9 +27,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
+import java.time.Duration
 
 /** The small pieces that decide what is seen and what is sent. */
 @RunWith(RobolectricTestRunner::class)
@@ -74,6 +84,168 @@ class PiecesTest {
         assertEquals(1, icon)
         assertEquals(3, levels.size)
     }
+
+    @Test fun aDoubleTouchOnTheIconOfABarIsOne() {
+        var icon = 0
+        val bar = LevelBar(context, "Luz", 1, {}, { icon++ })
+        FrameLayout(context).addView(bar)
+        bar.layout(0, 0, 1000, 46)
+        fun touch() = listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach { bar.dispatchTouchEvent(MotionEvent.obtain(0, 0, it, 10f, 20f, 0)) }
+        touch(); pass(100); touch()
+        assertEquals(1, icon)
+        pass(500); touch()
+        assertEquals(2, icon)
+    }
+
+    @Test fun aSheetClosesByTouchingAnywhereElse() {
+        val sheet = sheet { it.tiles(Triple("lock", "Bloquear") {}) }
+        sheet.touch(200f, -400f)
+        assertTrue("not by the second touch of the one that opened it", sheet.isShowing)
+        pass(500)
+        sheet.touch(200f, 45f)  // its title
+        assertTrue("nor by touching the sheet itself", sheet.isShowing)
+        sheet.touch(200f, -400f)
+        assertFalse("above it", sheet.isShowing)
+        assertTrue(Ui.justClosed)
+        pass(500)
+        assertFalse(Ui.justClosed)
+
+        val other = sheet { it.choice("Apagar") {} }
+        pass(500)
+        other.touch(3f, other.height / 2f)
+        assertFalse("beside it", other.isShowing)
+    }
+
+    @Test fun aSheetIsPutAwayByPullingItDown() {
+        var pressed = 0
+        val sheet = sheet { it.tiles(Triple("lock", "Bloquear") { pressed++ }) }
+        pass(500)
+        val x = sheet.window!!.decorView.width / 2f
+        val y = sheet.height * 0.6f  // on the tile
+        sheet.drag(x, y, y + sheet.height * 0.2f, 600)
+        pass(500)
+        assertTrue("a little is not enough", sheet.isShowing)
+        assertEquals(0, pressed)
+        sheet.drag(x, y, y + sheet.height * 0.6f, 600)
+        assertFalse(sheet.isShowing)
+        assertEquals("what is under the finger is not pressed", 0, pressed)
+
+        val flicked = sheet { it.tiles(Triple("lock", "Bloquear") {}) }
+        pass(500)
+        flicked.drag(x, y, y + flicked.height * 0.25f, 60)
+        assertFalse("a quick one is", flicked.isShowing)
+    }
+
+    @Test fun aDoubleTouchDoesNotAlsoConfirm() {
+        var off = 0
+        val activity = activity()
+        Ui.Sheet(activity, "arch").tiles(Triple("power", "Apagar") { Ui.Sheet(activity, "¿Apagar?").choice("Apagar") { off++ }.show() }).show()
+        pass(500)
+        fun press() = ShadowDialog.getLatestDialog().window!!.decorView.named("Apagar").performClick()
+        press(); pass(100); press()
+        assertEquals(0, off)
+        assertTrue("the question is still there", ShadowDialog.getLatestDialog().isShowing)
+        pass(500); press(); press()
+        assertEquals("and answered once", 1, off)
+        assertFalse(ShadowDialog.getLatestDialog().isShowing)
+    }
+
+    @Test fun oneSheetAtATime() {
+        val activity = activity()
+        Ui.Sheet(activity, "Una").show()
+        val first = ShadowDialog.getLatestDialog()
+        Ui.Sheet(activity, "Dos").show()
+        assertTrue(first === ShadowDialog.getLatestDialog())
+        Ui.closeSheet()
+        assertFalse(first.isShowing)
+        Ui.Sheet(activity, "Tres").show()
+        assertTrue(ShadowDialog.getLatestDialog().isShowing)
+    }
+
+    @Test fun aPcOnItsWayOut() {
+        fun leaving(returns: Boolean, heard: Boolean = true) = MainActivity.Leaving("", returns, heard)
+        val later = System.currentTimeMillis() + 200_000
+        with(leaving(returns = false)) {
+            assertTrue("it takes a while to go", still(online = true)); assertFalse(still(online = false)); assertTrue(gone)
+        }
+        with(leaving(returns = true)) {
+            assertTrue(still(online = true)); assertTrue(still(online = false)); assertFalse("back", still(online = true)); assertTrue(gone)
+        }
+        with(leaving(returns = false)) { assertFalse("it never went", still(online = true, now = later)); assertFalse(gone) }
+        with(leaving(returns = true)) { still(online = false); assertFalse("it does not come back", still(online = false, now = later)) }
+        with(leaving(returns = false, heard = false)) { assertFalse("it was never told", still(online = true)); assertFalse(gone) }
+        with(leaving(returns = true, heard = false)) { assertTrue("it was", still(online = false)); assertFalse(still(online = true)) }
+    }
+
+    @Test fun whichLightIsOn() {
+        fun scene(brightness: Int, temp: Int, on: Boolean = true) = LampModule.scene(LampState(on, brightness, temp))
+        assertEquals(listOf(0, 1, 2, 2, -1, -1), listOf(scene(15, 0), scene(60, 0), scene(100, 80), scene(99, 81), scene(60, 80), scene(15, 0, on = false)))
+        assertEquals(-1, LampModule.scene(null))
+    }
+
+    /** The whole screen with the PC off and a bulb on this machine. */
+    private fun withBulb(test: (ActivityController<MainActivity>, FakeBulb) -> Unit) {
+        FakeBulb(BULB.toByteArray(), Bulb.PORT).use { bulb ->
+            Home.pretend = true
+            Prefs.save(context, Pc("a", "arch", "127.0.0.1", 1, "ff", "token"))
+            Prefs.putModules(context, setOf("lamp", "power"))
+            Lamp.learn(context, JSONObject("""{"id":"b","key":"$BULB","ip":"127.0.0.1","version":3.5}"""))
+            test(Robolectric.buildActivity(MainActivity::class.java).setup(), bulb)
+        }
+    }
+
+    @Test fun aSceneIsShownOnceItIsDone() = withBulb { screen, bulb ->
+        fun shows(text: String): Boolean {
+            repeat(60) {
+                val found = ArrayList<View>().also { screen.get().window.decorView.findViewsWithText(it, text, View.FIND_VIEWS_WITH_TEXT) }
+                if (found.isNotEmpty()) return true
+                Thread.sleep(50); pass(50)
+            }
+            return false
+        }
+        assertTrue(shows(Strings.PC_OFF) && shows(Strings.percent(60)))  // that settled, nothing else draws it again
+        screen.get().window.decorView.named(Strings.LAMP_NIGHT).performClick()
+        assertTrue("the light changed and the screen did not say so", shows(Strings.percent(15)))
+        assertEquals(1, bulb.written.size)
+        screen.pause().stop().destroy()
+    }
+
+    @Test fun anAnswerThatComesAfterTheScreenIsClosed() = withBulb { screen, _ ->
+        val activity = screen.get()
+        screen.pause().stop().destroy()
+        activity.ask(JSONObject()) { error("there is no one to answer to") }  // it crashed the app
+        pass(500)
+    }
+
+    // --- a finger on a sheet ---
+
+    private fun activity(): Activity = Robolectric.buildActivity(Activity::class.java).apply { get().setTheme(R.style.Theme_Enlace) }.setup().get()
+
+    private fun sheet(fill: (Ui.Sheet) -> Ui.Sheet): Dialog {
+        fill(Ui.Sheet(activity(), "arch")).show()
+        shadowOf(Looper.getMainLooper()).idle()
+        return ShadowDialog.getLatestDialog()
+    }
+
+    private val Dialog.height get() = window!!.decorView.height
+
+    private fun Dialog.touch(x: Float, y: Float) = drag(x, y, y, 50)
+
+    private fun Dialog.drag(x: Float, from: Float, to: Float, millis: Long) {
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int, y: Float) = dispatchTouchEvent(MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0))
+        send(MotionEvent.ACTION_DOWN, from)
+        if (from != to) for (i in 1..6) { pass(millis / 6); send(MotionEvent.ACTION_MOVE, from + (to - from) * i / 6) }
+        send(MotionEvent.ACTION_UP, to)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun pass(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+
+    private fun View.named(label: String): View = ArrayList<View>().also { findViewsWithText(it, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION or View.FIND_VIEWS_WITH_TEXT) }
+        .firstNotNullOfOrNull { found -> generateSequence(found) { it.parent as? View }.firstOrNull { it.hasOnClickListeners() } } ?: error("no $label")
+
+    private companion object { const val BULB = "0123456789abcdef" }  // its key
 
     @Test fun homeIsTheNetworkOfThePc() {
         val here = byteArrayOf(192.toByte(), 168.toByte(), 0, 50)

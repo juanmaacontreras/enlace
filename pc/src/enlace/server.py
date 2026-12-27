@@ -105,7 +105,7 @@ class Server:
                     continue
                 try:
                     await module.handle(session, header, body)
-                except ProtocolError:
+                except (ProtocolError, ConnectionError):  # the second: it hung up before hearing the answer
                     raise
                 except Exception:
                     log.exception("module %s failed", module.name)

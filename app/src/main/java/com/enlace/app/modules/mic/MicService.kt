@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import com.enlace.app.MainActivity
 import com.enlace.app.R
 import com.enlace.app.Strings
@@ -55,6 +56,11 @@ class MicService : Service() {
 
         @Volatile var state = State.OFF
             private set
+        private val said = Object()
+
+        /** The last start came to nothing; false if it was turned off by hand meanwhile. */
+        @Volatile var failed = false
+            private set
 
         /** Since when it is on ([SystemClock.elapsedRealtime]), and how loud it is now, 0 to 1. */
         @Volatile var since = 0L
@@ -77,8 +83,19 @@ class MicService : Service() {
             return ((decibels + 60) / 50).toFloat().coerceIn(0f, 1f)
         }
 
+        /**
+         * On its way from this moment: whoever looks at [state] right after must not take it for off. Not with
+         * startForegroundService: that one crashes the app if in the end it may not be in the foreground.
+         */
         fun start(context: Context) {
-            context.startForegroundService(Intent(context, MicService::class.java))
+            state = State.CONNECTING
+            failed = false
+            try {
+                context.startService(Intent(context, MicService::class.java))
+            } catch (e: Exception) {
+                state = State.OFF
+                throw e
+            }
         }
 
         fun stop(context: Context) {
@@ -102,7 +119,14 @@ class MicService : Service() {
             return START_NOT_STICKY
         }
         if (worker != null) return START_NOT_STICKY
-        foreground(Strings.MIC_CONNECTING)
+        try {
+            foreground(Strings.MIC_CONNECTING)
+        } catch (e: Exception) {
+            // Only an app in sight may turn a microphone on, and it was left at that very moment.
+            Toast.makeText(applicationContext, Strings.MIC_FAILED, Toast.LENGTH_SHORT).show()
+            shutDown()
+            return START_NOT_STICKY
+        }
         getSystemService(NotificationManager::class.java).cancel(LOST)
         setState(State.CONNECTING)
         holdLocks()
@@ -132,11 +156,12 @@ class MicService : Service() {
     private fun work() {
         var failures = 0
         var fatal: String? = null
+        var heard = false  // it was on at some point: worth insisting
         while (!stopping) {
             try {
-                stream { failures = 0 }
+                stream { failures = 0; heard = true }
             } catch (e: LinkException) {
-                if (e.code != LinkException.UNREACHABLE) { fatal = e.code; break }
+                if (e.code != LinkException.UNREACHABLE || !heard) { fatal = e.code; break }
             } catch (e: Exception) {
                 // Dropped: fall through and try again.
             }
@@ -148,7 +173,12 @@ class MicService : Service() {
         }
         if (fatal != null && !stopping) {
             main.post {
-                notifyOver(Strings.MIC_LOST)
+                if (stopping) return@post
+                // Never on, there is no one to warn later: it was asked for just now, and by someone looking.
+                failed = !heard
+                if (heard) notifyOver(Strings.MIC_LOST)
+                else Toast.makeText(applicationContext,
+                    if (fatal == LinkException.UNREACHABLE) Strings.WIDGET_UNREACHABLE else Strings.MIC_FAILED, Toast.LENGTH_SHORT).show()
                 shutDown()
             }
         }
@@ -158,6 +188,7 @@ class MicService : Service() {
     private fun stream(onStreaming: () -> Unit) {
         val opened = Link.open(this, Modules.names)
         link = opened
+        if (stopping) return opened.close()  // turned off meanwhile, when there was no link to close yet
         var record: AudioRecord? = null
         val watchdog = thread(name = "enlace-mic-watchdog") { watch(opened) }
         try {
@@ -273,8 +304,12 @@ class MicService : Service() {
     // --- state, notifications, locks ---------------------------------------
 
     private fun setState(next: State) {
-        if (next == State.ON && state != State.ON) since = SystemClock.elapsedRealtime()
-        state = next
+        synchronized(said) {
+            // Turned on and off quickly, the capture may get here after the end: it would stay on, with nothing behind.
+            if (stopping && next != State.OFF) return
+            if (next == State.ON && state != State.ON) since = SystemClock.elapsedRealtime()
+            state = next
+        }
         main.post { MicModule.show(this) }
         TileService.requestListeningState(this, ComponentName(this, MicTile::class.java))
     }

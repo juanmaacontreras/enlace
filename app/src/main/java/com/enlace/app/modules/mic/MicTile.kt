@@ -16,7 +16,7 @@ class MicTile : TileService() {
 
     override fun onClick() {
         if (MicService.state != MicService.State.OFF) {
-            MicService.stop(this)
+            MicModule.turnOff(this)
             return
         }
         // Android only lets a microphone service start from something on
