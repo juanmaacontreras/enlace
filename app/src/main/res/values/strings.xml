@@ -8,5 +8,4 @@
     <string name="share_target">Enviar a la PC</string>
     <string name="widget_label">Micrófono, luz y volumen</string>
     <string name="widget_on">Encendido</string>
-    <string name="widget_off">Mic</string>
 </resources>
