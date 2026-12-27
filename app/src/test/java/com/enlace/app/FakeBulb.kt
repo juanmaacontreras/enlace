@@ -1,6 +1,7 @@
 package com.enlace.app
 
 import com.enlace.app.modules.lamp.Bulb
+import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetAddress
@@ -9,11 +10,12 @@ import java.nio.ByteBuffer
 import java.util.Collections
 import kotlin.concurrent.thread
 
-/** A bulb on this machine that knows [secret]: it says its state, [dps], among other things, and keeps what it was told to do. */
+/** A bulb on this machine that knows [secret]: it starts as [dps], does what it is told, keeps a list of it, and also says things nobody asked. */
 class FakeBulb(private val secret: ByteArray, port: Int = 0,
-               private val dps: String = """{"20":true,"21":"white","22":600,"23":800}""") : AutoCloseable {
+               dps: String = """{"20":true,"21":"white","22":600,"23":800}""") : AutoCloseable {
     private val server = ServerSocket(port, 5, InetAddress.getLoopbackAddress())
     private val nonce = ByteArray(16) { 7 }
+    private val state = JSONObject(dps)
     val port get() = server.localPort
     val written: MutableList<String> = Collections.synchronizedList(ArrayList())
 
@@ -36,10 +38,12 @@ class FakeBulb(private val secret: ByteArray, port: Int = 0,
                             Bulb.HELLO_DONE -> now = Bulb.sessionKey(secret, theirs, nonce)
                             Bulb.QUERY -> {
                                 say(8, Bulb.VERSION + """{"data":{"dps":{"22":5}}}""".toByteArray())  // a report nobody asked for
-                                say(Bulb.QUERY, ByteArray(4) + """{"dps":$dps}""".toByteArray())
+                                say(Bulb.QUERY, ByteArray(4) + """{"dps":$state}""".toByteArray())
                             }
                             Bulb.CONTROL -> {
-                                written.add(String(payload, 15, payload.size - 15))
+                                val told = String(payload, 15, payload.size - 15)
+                                written.add(told)
+                                JSONObject(told).getJSONObject("data").getJSONObject("dps").let { for (key in it.keys()) state.put(key, it.get(key)) }
                                 say(8, Bulb.VERSION + "{}".toByteArray())
                                 say(Bulb.CONTROL, ByteArray(4))
                             }

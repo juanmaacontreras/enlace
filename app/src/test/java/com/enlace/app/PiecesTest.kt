@@ -12,6 +12,7 @@ import com.enlace.app.core.Home
 import com.enlace.app.core.Pc
 import com.enlace.app.core.Prefs
 import com.enlace.app.modules.actions.ActionsWidget
+import com.enlace.app.modules.lamp.Bulb
 import com.enlace.app.modules.lamp.Lamp
 import com.enlace.app.modules.lamp.LampModule
 import com.enlace.app.modules.lamp.LampState
@@ -30,6 +31,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import java.time.Duration
@@ -181,6 +183,40 @@ class PiecesTest {
         assertEquals(-1, LampModule.scene(null))
     }
 
+    /** The whole screen with the PC off and a bulb on this machine. */
+    private fun withBulb(test: (ActivityController<MainActivity>, FakeBulb) -> Unit) {
+        FakeBulb(BULB.toByteArray(), Bulb.PORT).use { bulb ->
+            Home.pretend = true
+            Prefs.save(context, Pc("a", "arch", "127.0.0.1", 1, "ff", "token"))
+            Prefs.putModules(context, setOf("lamp", "power"))
+            Lamp.learn(context, JSONObject("""{"id":"b","key":"$BULB","ip":"127.0.0.1","version":3.5}"""))
+            test(Robolectric.buildActivity(MainActivity::class.java).setup(), bulb)
+        }
+    }
+
+    @Test fun aSceneIsShownOnceItIsDone() = withBulb { screen, bulb ->
+        fun shows(text: String): Boolean {
+            repeat(60) {
+                val found = ArrayList<View>().also { screen.get().window.decorView.findViewsWithText(it, text, View.FIND_VIEWS_WITH_TEXT) }
+                if (found.isNotEmpty()) return true
+                Thread.sleep(50); pass(50)
+            }
+            return false
+        }
+        assertTrue(shows(Strings.PC_OFF) && shows(Strings.percent(60)))  // that settled, nothing else draws it again
+        screen.get().window.decorView.named(Strings.LAMP_NIGHT).performClick()
+        assertTrue("the light changed and the screen did not say so", shows(Strings.percent(15)))
+        assertEquals(1, bulb.written.size)
+        screen.pause().stop().destroy()
+    }
+
+    @Test fun anAnswerThatComesAfterTheScreenIsClosed() = withBulb { screen, _ ->
+        val activity = screen.get()
+        screen.pause().stop().destroy()
+        activity.ask(JSONObject()) { error("there is no one to answer to") }  // it crashed the app
+        pass(500)
+    }
+
     // --- a finger on a sheet ---
 
     private fun activity(): Activity = Robolectric.buildActivity(Activity::class.java).apply { get().setTheme(R.style.Theme_Enlace) }.setup().get()
@@ -207,7 +243,9 @@ class PiecesTest {
     private fun pass(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
 
     private fun View.named(label: String): View = ArrayList<View>().also { findViewsWithText(it, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION or View.FIND_VIEWS_WITH_TEXT) }
-        .let { found -> found.firstOrNull { it.hasOnClickListeners() } ?: error("no $label") }
+        .firstNotNullOfOrNull { found -> generateSequence(found) { it.parent as? View }.firstOrNull { it.hasOnClickListeners() } } ?: error("no $label")
+
+    private companion object { const val BULB = "0123456789abcdef" }  // its key
 
     @Test fun homeIsTheNetworkOfThePc() {
         val here = byteArrayOf(192.toByte(), 168.toByte(), 0, 50)

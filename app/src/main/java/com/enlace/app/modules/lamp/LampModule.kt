@@ -43,7 +43,12 @@ object LampModule : Module {
     @Volatile private var reached = false
     private var lost = false  // the last time it was spoken to, nothing came back
     private val changes = Latest<LampAsk> { ask, next ->
-        activity?.let { change(it, ask) { state -> if (state != null) show(state); next() } } ?: next()
+        activity?.let {
+            change(it, ask) { state ->
+                next()  // first: while one is on its way, [show] keeps what the finger asked for
+                if (state != null) show(state)
+            }
+        } ?: next()
     }
 
     override fun card(activity: MainActivity): View? {

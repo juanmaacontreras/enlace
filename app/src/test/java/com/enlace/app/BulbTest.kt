@@ -66,7 +66,7 @@ class BulbTest {
         Bulb.connect("127.0.0.1", String(key), fake.port).use {
             assertEquals(LampState(true, 60, 80), Lamp.describe(it.read()))
             it.write(JSONObject().put("22", 150), seconds = 7)
-            assertEquals(LampState(true, 60, 80), Lamp.describe(it.read()))
+            assertEquals(LampState(true, 15, 80), Lamp.describe(it.read()))
         }
         assertTrue(JSONObject("""{"protocol":5,"t":7,"data":{"dps":{"22":150}}}""").similar(JSONObject(fake.written.single())))
     }

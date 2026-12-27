@@ -83,12 +83,15 @@ class MicService : Service() {
             return ((decibels + 60) / 50).toFloat().coerceIn(0f, 1f)
         }
 
-        /** On its way from this moment: whoever looks at [state] right after must not take it for off. */
+        /**
+         * On its way from this moment: whoever looks at [state] right after must not take it for off. Not with
+         * startForegroundService: that one crashes the app if in the end it may not be in the foreground.
+         */
         fun start(context: Context) {
             state = State.CONNECTING
             failed = false
             try {
-                context.startForegroundService(Intent(context, MicService::class.java))
+                context.startService(Intent(context, MicService::class.java))
             } catch (e: Exception) {
                 state = State.OFF
                 throw e
@@ -116,7 +119,14 @@ class MicService : Service() {
             return START_NOT_STICKY
         }
         if (worker != null) return START_NOT_STICKY
-        foreground(Strings.MIC_CONNECTING)
+        try {
+            foreground(Strings.MIC_CONNECTING)
+        } catch (e: Exception) {
+            // Only an app in sight may turn a microphone on, and it was left at that very moment.
+            Toast.makeText(applicationContext, Strings.MIC_FAILED, Toast.LENGTH_SHORT).show()
+            shutDown()
+            return START_NOT_STICKY
+        }
         getSystemService(NotificationManager::class.java).cancel(LOST)
         setState(State.CONNECTING)
         holdLocks()

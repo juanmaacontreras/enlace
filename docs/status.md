@@ -15,8 +15,10 @@ permitirnos que esto falle", nor "fallos por usarla rápido".
 - **Microphone:** turned on and off quickly, the app could stay "on" with nothing behind, and the PC without its own
   microphone (a test in `test_modules.py` failed with the old code). With the PC off, from the widget or the tile, it
   opens the app, where the PC can be turned on, instead of trying for half a minute.
-- **Closed in a hurry:** the app crashed if it was closed or turned while the light's answer was on its way (v27 had it;
-  random touches found it in ten seconds). Closed and opened again at once, what waited for the PC could arrive twice.
+- **Two crashes, both already in v27**, found by random touches in seconds: closing or turning the app while the light's
+  answer was on its way, and touching the microphone while leaving the app (from Android 14 on, an app out of sight may
+  not turn one on). Closed and opened again at once, what waited for the PC could arrive twice.
+- **Light:** touching a scene changed the bulb and not the screen, which kept the old level (v27 too).
 - **Also:** "next" does not show if the player cannot skip (Brave says so; he had pressed it four times); the answer to it
   brings the new song; the light's scene that is on is filled; the app is not opened twice by its notification;
   `enlace usage` counts a drag as one use.
@@ -24,8 +26,9 @@ permitirnos que esto falle", nor "fallos por usarla rápido".
 **Tried on the Android 14 emulator** with real touches on its touch screen, against a second service whose programs were
 stand-ins: each way of closing a sheet, phone and tablet; double touches; twelve openings in a hurry; off, on, restart, a
 PC that does not obey, one that hangs up just before the order; the microphone from the home screen, the tile and the
-app, 19 touches 0.55 to 1.3 s apart, with the app and the PC agreeing at the end; 14,000 random touches 25 ms apart with
-the PC coming and going (`monkey -p com.enlace.app --throttle 25`: worth repeating after touching the screen's code). **Not checked:** the real PC off and on (it would have closed the session that was working),
+app, 19 touches 0.55 to 1.3 s apart, with the app and the PC agreeing at the end; the light, its tile and its widget
+against the pretend bulb of the tests (`FakeBulb`), also with the PC gone; thousands of random touches 25 ms apart with the PC
+coming and going (`monkey -p com.enlace.app --throttle 25`: worth repeating after touching the screen's code). **Not checked:** the real PC off and on (it would have closed the session that was working),
 and any of it on his devices.
 
 ## Redesign by what he uses (2026-12-27)
