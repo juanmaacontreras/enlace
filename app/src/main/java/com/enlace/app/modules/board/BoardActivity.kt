@@ -26,7 +26,7 @@ class BoardActivity : Activity() {
     private lateinit var edits: LinearLayout
     private var sending = false
 
-    private val colors = listOf(Ui.BRIGHT, Ui.ACCENT, Ui.RED, Ui.GREEN, Ui.YELLOW)
+    private val colors = listOf(Ui.BRIGHT, Ui.BLUE, Ui.RED, Ui.GREEN, Ui.YELLOW)
     private val widths = listOf(1.5f, 2.5f, 4.5f)
 
     override fun onCreate(savedInstanceState: Bundle?) {

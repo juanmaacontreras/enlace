@@ -95,7 +95,7 @@ class ScreensTest {
         }
         // A sine, its axis, and a resistor zigzag.
         curve(Ui.DIM, 120f, 700f) { t -> Pair(840f * t, 0f) }
-        curve(Ui.ACCENT, 120f, 700f) { t -> Pair(840f * t, -260f * kotlin.math.sin(2 * Math.PI * 2 * t).toFloat()) }
+        curve(Ui.BLUE, 120f, 700f) { t -> Pair(840f * t, -260f * kotlin.math.sin(2 * Math.PI * 2 * t).toFloat()) }
         curve(Ui.BRIGHT, 200f, 1300f) { t ->
             val n = (t * 8).toInt().coerceAtMost(7); val r = t * 8 - n
             Pair(680f * t, if (n == 0 || n == 7) 0f else (if (n % 2 == 1) 1 else -1) * 90f * (1 - 2 * kotlin.math.abs(r - 0.5f)))
