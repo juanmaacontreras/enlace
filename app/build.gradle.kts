@@ -76,8 +76,10 @@ dependencies {
 // tools/interop.sh starts the real PC service and passes its pairing link here;
 // without it LinkInteropTest skips itself.
 tasks.withType<Test> {
+    maxParallelForks = 4
     systemProperty("enlace.interop", System.getenv("ENLACE_INTEROP") ?: "")
     systemProperty("enlace.interop.mic", System.getenv("ENLACE_INTEROP_MIC") ?: "")
+    systemProperty("enlace.interop.lamp", System.getenv("ENLACE_INTEROP_LAMP") ?: "")
     systemProperty("enlace.screens", System.getenv("ENLACE_SCREENS") ?: "")
     outputs.upToDateWhen {
         System.getenv("ENLACE_INTEROP").isNullOrEmpty() && System.getenv("ENLACE_SCREENS").isNullOrEmpty()

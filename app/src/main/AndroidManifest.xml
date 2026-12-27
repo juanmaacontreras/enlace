@@ -10,7 +10,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- To hand a downloaded update to the system installer (core/Updater.kt). -->
+    <!-- To hand a downloaded update to the system installer (core/UpdateCard.java). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- The camera is only used to scan the pairing QR; a tablet without one can still install. -->
@@ -28,6 +28,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <provider
@@ -92,13 +93,19 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
-        <!-- module: board. Turning the tablet must not wipe the drawing. -->
-        <activity
-            android:name=".modules.board.BoardActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
-            android:exported="false" />
+        <!-- module: lamp -->
+        <service
+            android:name=".modules.lamp.LampTile"
+            android:exported="true"
+            android:icon="@drawable/ic_bulb"
+            android:label="@string/lamp_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
-        <!-- module: actions -->
+        <!-- The widget: microphone, light and volume. -->
         <receiver
             android:name=".modules.actions.ActionsWidget"
             android:exported="true"

@@ -6,138 +6,121 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
-import com.enlace.app.Icons
 import com.enlace.app.R
 import com.enlace.app.Strings
-import com.enlace.app.Ui
 import com.enlace.app.core.Link
 import com.enlace.app.core.Messages
 import com.enlace.app.core.Modules
-import org.json.JSONArray
+import com.enlace.app.modules.lamp.Lamp
+import com.enlace.app.modules.lamp.LampAsk
+import com.enlace.app.modules.lamp.LampModule
+import com.enlace.app.modules.mic.MicService
+import com.enlace.app.modules.mic.MicStartActivity
+import com.enlace.app.modules.sound.SoundModule
+import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /**
- * The action buttons on the home screen, so the lamp or the volume are one
- * touch away without opening the app. It draws from the list the app last got
- * from the PC (the widget never asks by itself), in rows titled by each
- * button's `group` in actions.toml; buttons without one share a last row.
+ * The home-screen widget: the microphone, and the levels of the light and of the PC's volume in five
+ * steps each. It draws the last thing known and never asks by itself; a touch opens a connection, makes
+ * that one change and closes it. Nothing stays running: no service, no polling, no battery.
  *
- * A touch opens a link, runs that one action and closes it. Nothing stays
- * running: no service, no polling, no battery.
+ * It keeps the name and the place of the widget of buttons it replaced: with another, Android would take
+ * the ones already on his home screens for gone.
  */
 class ActionsWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val views = views(context, stored(context))
+        val views = views(context)
         for (id in ids) manager.updateAppWidget(id, views)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION_RUN) return super.onReceive(context, intent)
-        val id = intent.getStringExtra(EXTRA_ID) ?: return
-        val pending = goAsync()
+        if (intent.action != ACTION_SET) return super.onReceive(context, intent)
         val app = context.applicationContext
+        val step = intent.getIntExtra(EXTRA_STEP, 0)
+        val light = intent.getStringExtra(EXTRA_WHAT) == LIGHT
+        val pending = goAsync()
         thread(name = "enlace-widget") {
-            val ok = try {
-                Link.open(app, Modules.names).use { it.request(Messages.actionsRun(id)).header.optBoolean("ok") }
-            } catch (e: Exception) {
-                null
+            val done = if (light) light(app, step) else sound(app, step)
+            Handler(Looper.getMainLooper()).post {
+                redraw(app)
+                if (!done) Toast.makeText(app, if (light) Strings.LAMP_UNREACHABLE else Strings.WIDGET_UNREACHABLE, Toast.LENGTH_SHORT).show()
+                pending.finish()
             }
-            if (ok != true) {
-                val text = if (ok == null) Strings.WIDGET_UNREACHABLE else Strings.ACTION_FAILED
-                Handler(Looper.getMainLooper()).post { Toast.makeText(app, text, Toast.LENGTH_SHORT).show() }
-            }
-            pending.finish()
         }
     }
 
-    class Button(val id: String, val label: String, val icon: String)
-    class Group(val title: String, val buttons: List<Button>)
+    private fun light(context: Context, step: Int): Boolean = LampModule.changeNow(context,
+        if (step == 0) LampAsk(on = Lamp.last(context)?.on != true) else LampAsk(brightness = step * 100 / STEPS)) != null
+
+    private fun sound(context: Context, step: Int): Boolean = runCatching {
+        val ask = if (step == 0) Messages.soundMute(SoundModule.last(context)?.optBoolean("muted") != true)
+                  else Messages.soundVolume(step * 100 / STEPS)
+        val state = Link.open(context, Modules.names).use { it.request(ask).header }
+        if (state.optString("type") == "state") SoundModule.remember(context, state)
+        state.optString("type") == "state"
+    }.getOrDefault(false)
 
     companion object {
-        const val ACTION_RUN = "com.enlace.app.widget.RUN"
-        const val EXTRA_ID = "id"
-        const val GROUPS = 3
-        const val SLOTS = 6
+        const val STEPS = 5
+        private const val ACTION_SET = "com.enlace.app.widget.SET"
+        private const val EXTRA_WHAT = "what"
+        private const val EXTRA_STEP = "step"
+        private const val LIGHT = "light"
+        private const val SOUND = "sound"
+        private val LIGHT_STEPS = intArrayOf(R.id.light_1, R.id.light_2, R.id.light_3, R.id.light_4, R.id.light_5)
+        private val SOUND_STEPS = intArrayOf(R.id.sound_1, R.id.sound_2, R.id.sound_3, R.id.sound_4, R.id.sound_5)
 
-        /** The app got a fresh list from the PC: keep it and redraw every widget. */
-        fun remember(context: Context, actions: JSONArray) {
-            val prefs = context.getSharedPreferences("enlace", Context.MODE_PRIVATE)
-            val text = actions.toString()
-            if (prefs.getString("widget_actions", null) == text) return
-            prefs.edit().putString("widget_actions", text).apply()
+        /** Something it shows changed. */
+        fun redraw(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val ids = manager.getAppWidgetIds(ComponentName(context, ActionsWidget::class.java))
-            if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(context, actions))
+            if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(context))
         }
 
-        private fun stored(context: Context): JSONArray = runCatching {
-            JSONArray(context.getSharedPreferences("enlace", Context.MODE_PRIVATE).getString("widget_actions", "[]"))
-        }.getOrDefault(JSONArray())
+        /** How many of the steps are lit: any light at all lights one. */
+        fun lit(level: Int): Int = if (level <= 0) 0 else ((level * STEPS + 50) / 100).coerceIn(1, STEPS)
 
-        /**
-         * Rows in the order groups first appear; ungrouped buttons last. What does
-         * not fit ([GROUPS] rows of [SLOTS]) is left out: the app shows everything.
-         */
-        fun groups(actions: JSONArray): List<Group> {
-            val rows = LinkedHashMap<String, ArrayList<Button>>()
-            val loose = ArrayList<Button>()
-            for (i in 0 until actions.length()) {
-                val action = actions.optJSONObject(i) ?: continue
-                val id = action.optString("id")
-                if (id.isEmpty()) continue
-                val button = Button(id, action.optString("label", id), action.optString("icon"))
-                val group = action.optString("group")
-                if (group.isEmpty()) loose.add(button) else rows.getOrPut(group) { ArrayList() }.add(button)
-            }
-            val all = rows.map { Group(it.key, it.value.take(SLOTS)) }.toMutableList()
-            if (loose.isNotEmpty()) all.add(Group(if (rows.isEmpty()) "" else Strings.WIDGET_OTHER, loose.take(SLOTS)))
-            return all.take(GROUPS)
-        }
-
-        fun views(context: Context, actions: JSONArray): RemoteViews {
+        fun views(context: Context): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget)
-            val groups = groups(actions)
-            views.setViewVisibility(R.id.widget_empty, if (groups.isEmpty()) View.VISIBLE else View.GONE)
-            views.setTextViewText(R.id.widget_empty, Strings.WIDGET_EMPTY)
-            val size = Ui.dp(context, 24f)
-            for (g in 0 until GROUPS) {
-                val group = groups.getOrNull(g)
-                val title = id(context, "g${g}_title")
-                views.setViewVisibility(title, if (group == null || group.title.isEmpty()) View.GONE else View.VISIBLE)
-                views.setViewVisibility(id(context, "g${g}_row"), if (group == null) View.GONE else View.VISIBLE)
-                if (group == null) continue
-                views.setTextViewText(title, group.title)
-                for (s in 0 until SLOTS) {
-                    val slot = id(context, "g${g}_s$s")
-                    val button = group.buttons.getOrNull(s)
-                    views.setViewVisibility(slot, if (button == null) View.GONE else View.VISIBLE)
-                    if (button == null) continue
-                    views.setImageViewBitmap(id(context, "g${g}_s${s}_icon"), bitmap(button.icon, size))
-                    views.setTextViewText(id(context, "g${g}_s${s}_label"), button.label)
-                    val run = Intent(context, ActionsWidget::class.java).setAction(ACTION_RUN).putExtra(EXTRA_ID, button.id)
-                    views.setOnClickPendingIntent(slot, PendingIntent.getBroadcast(
-                        context, button.id.hashCode(), run,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-                }
-            }
+            val on = MicService.state != MicService.State.OFF
+            views.setViewVisibility(R.id.mic_on, if (on) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.mic_off, if (on) View.GONE else View.VISIBLE)
+            views.setOnClickPendingIntent(R.id.mic, PendingIntent.getActivity(context, 0,
+                Intent(context, MicStartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE))
+
+            val light = Lamp.last(context)
+            level(context, views, LIGHT, LIGHT_STEPS, R.id.light_icon, R.id.light_value, light?.brightness, light?.on == true,
+                if (light?.on == false) R.drawable.ic_bulb_off else R.drawable.ic_bulb)
+            val sound: JSONObject? = SoundModule.last(context)
+            val muted = sound?.optBoolean("muted") == true
+            level(context, views, SOUND, SOUND_STEPS, R.id.sound_icon, R.id.sound_value, sound?.optInt("volume"), !muted,
+                if (muted) R.drawable.ic_mute else R.drawable.ic_volume)
             return views
         }
 
-        @Suppress("DiscouragedApi")  // the layout's ids follow a pattern (g0_s0…): looked up by name
-        private fun id(context: Context, name: String): Int =
-            context.resources.getIdentifier(name, "id", context.packageName)
-
-        private fun bitmap(icon: String, size: Int): Bitmap {
-            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            Icons.drawable(icon, Ui.BRIGHT).apply { setBounds(0, 0, size, size) }.draw(Canvas(bitmap))
-            return bitmap
+        private fun level(context: Context, views: RemoteViews, what: String, steps: IntArray, icon: Int, value: Int,
+                          level: Int?, on: Boolean, glyph: Int) {
+            val lit = if (on) lit(level ?: 0) else 0
+            steps.forEachIndexed { i, step ->
+                views.setImageViewResource(step, if (i < lit) R.drawable.step_on else R.drawable.step_off)
+                views.setOnClickPendingIntent(step, set(context, what, i + 1))
+            }
+            views.setImageViewResource(icon, glyph)
+            views.setOnClickPendingIntent(icon, set(context, what, 0))
+            views.setTextViewText(value, if (level == null) "" else if (on) Strings.percent(level) else Strings.OFF_SHORT)
         }
+
+        /** [step] 1 to 5 is a level; 0, off and on. */
+        private fun set(context: Context, what: String, step: Int): PendingIntent = PendingIntent.getBroadcast(
+            context, (if (what == LIGHT) 100 else 200) + step,
+            Intent(context, ActionsWidget::class.java).setAction(ACTION_SET).putExtra(EXTRA_WHAT, what).putExtra(EXTRA_STEP, step),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

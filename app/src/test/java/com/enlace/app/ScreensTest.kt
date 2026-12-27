@@ -5,17 +5,26 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
+import android.widget.FrameLayout
 import com.enlace.app.core.Device
+import com.enlace.app.core.Home
 import com.enlace.app.core.Link
+import com.enlace.app.core.Modules
 import com.enlace.app.core.PairUri
 import com.enlace.app.core.Prefs
+import com.enlace.app.core.UpdateStage
+import com.enlace.app.modules.actions.ActionsWidget
+import com.enlace.app.modules.lamp.Lamp
+import com.enlace.app.modules.lamp.LampState
+import com.enlace.app.modules.mic.MicService
+import com.enlace.app.modules.share.Outbox
+import com.enlace.app.modules.sound.SoundModule
+import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import com.enlace.app.modules.share.Outbox
-import com.enlace.app.modules.actions.ActionsWidget
-import org.json.JSONArray
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -31,90 +40,77 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w393dp-h851dp-xxhdpi")
+@Config(sdk = [34], qualifiers = "w393dp-h851dp-night-xxhdpi")
 class ScreensTest {
     private val out = System.getProperty("enlace.screens") ?: ""
     private val uri = System.getProperty("enlace.interop") ?: ""
 
-    @Test fun mainScreens() {
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+
+    @Test fun phoneDark() = draw("celu-oscuro")
+
+    @Config(qualifiers = "w393dp-h851dp-notnight-xxhdpi")
+    @Test fun phoneLight() = draw("celu-claro")
+
+    @Config(qualifiers = "w1152dp-h720dp-land-night-xhdpi")
+    @Test fun tabletDark() = draw("tablet-oscuro")
+
+    private fun draw(name: String) {
         assumeTrue(out.isNotEmpty() && uri.isNotEmpty())
-        val context = RuntimeEnvironment.getApplication() as Context
+        Home.pretend = true
+        val width = context.resources.displayMetrics.widthPixels
+        val height = context.resources.displayMetrics.heightPixels
+        UpdateStage.quiet()  // the real GitHub would answer
+        fun save(what: String, view: View) = saveView(view, width, height, "$name-$what.png")
+        save("1-sin-vincular", open(2).window.decorView)
 
-        save(open(), "1-sin-vincular.png")
-
-        val target = PairUri.parse(uri)!!
-        val link = Link.connect(target.pc, Device(Prefs.deviceId(context), "Redmi Note 11"),
-            listOf("actions", "inbox", "mic", "share"), pair = target.code)
+        // The pairing code works once: the other tests of the run come in with the token it bought.
+        val link = paired ?: Link.connect(PairUri.parse(uri)!!.pc, Device("screens", "Redmi Note 11"),
+            Modules.names, pair = PairUri.parse(uri)!!.code).also { it.close(); paired = it }
+        context.getSharedPreferences("enlace", Context.MODE_PRIVATE).edit().putString("device_id", "screens").commit()
         Prefs.save(context, link.pc.copy(name = "arch"))
-        link.close()
-        save(open(), "2-vinculado.png")
+        Lamp.learn(context, JSONObject("""{"id":"b","key":"0123456789abcdef","ip":"127.0.0.1","version":3.5}"""))
+        Lamp.remember(context, LampState(true, 60, 80))
+        save("2-vinculado", open(30).window.decorView)
 
-        // The home-screen widget, drawn from the list the linked screen just got from the PC.
-        val widget = ActionsWidget.views(context, JSONArray(
-            context.getSharedPreferences("enlace", Context.MODE_PRIVATE).getString("widget_actions", "[]")))
-        val holder = android.widget.FrameLayout(context)
-        holder.addView(widget.apply(context, holder))
-        saveView(holder, 1080, 560, "4-widget.png")
+        set("state", MicService.State.ON); set("since", SystemClock.elapsedRealtime() - 724_000); set("level", 0.6f)
+        val on = open(30)
+        save("3-microfono", on.window.decorView)
+        UpdateStage.show(on, 24, null)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        save("4-version-nueva", on.window.decorView)
+        UpdateStage.show(on, 24, 43)
+        save("5-bajando", on.window.decorView)
+        UpdateStage.clear()
 
-        saveView(board(1080, 2340).window.decorView, 1080, 2340, "5-pizarra.png")
+        SoundModule.remember(context, JSONObject("""{"volume":80,"muted":false}"""))
+        val holder = FrameLayout(context)
+        holder.addView(ActionsWidget.views(context).apply(context, holder))
+        saveView(holder, Ui.dp(context, 360f), Ui.dp(context, 170f), "$name-6-widget.png")
+        set("state", MicService.State.OFF)
 
-        // Away from home: the PC does not answer and two shared things wait.
+        // The PC is off, and two things shared since wait for it.
         Prefs.save(context, link.pc.copy(name = "arch", host = "192.0.2.77", id = "not-here"))
+        Prefs.putJson(context, "wake", JSONObject("""{"mac":"aa:bb:cc:dd:ee:ff","broadcast":"","wakes":true}"""))
         for (text in listOf("https://campus.example/tp3", "apunte")) {
             val file = File.createTempFile("item", null, context.cacheDir).apply { writeText(text) }
             Outbox.add(context, file, "text/plain", null)
         }
-        save(open(70), "3-sin-compu-con-cola.png")
+        save("7-compu-apagada", open(70).window.decorView)
     }
 
-    /** The board the way the tablet shows it, lying down. */
-    @Config(sdk = [34], qualifiers = "w1152dp-h720dp-land-xhdpi")
-    @Test fun boardOnTheTablet() {
-        assumeTrue(out.isNotEmpty())
-        saveView(board(2304, 1440).window.decorView, 2304, 1440, "6-pizarra-tablet.png")
-    }
-
-    /** The board with something written on it, the way a stylus would: pressure rising and falling. */
-    private fun board(width: Int, height: Int): Activity {
-        val activity = Robolectric.buildActivity(com.enlace.app.modules.board.BoardActivity::class.java).setup().get()
-        layout(activity.window.decorView, width, height)  // so the board has a size
-        val view = (activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
-            as android.view.ViewGroup).getChildAt(1) as com.enlace.app.modules.board.BoardView
-        val k = minOf(view.width / 1080f, view.height / 2100f) * if (width > height) 2.2f else 1f
-        val ox = (view.width - 1080f * k) / 2
-        fun curve(color: Int, x0: Float, y0: Float, f: (Float) -> Pair<Float, Float>) {
-            view.color = color
-            for (i in 0..60) {
-                val t = i / 60f
-                val (dx, dy) = f(t)
-                val pressure = 0.15f + 0.8f * kotlin.math.sin(Math.PI * t).toFloat()
-                val x = ox + (x0 + dx) * k; val y = (y0 + dy - if (width > height) 350f else 0f) * k * if (width > height) 0.42f else 1f
-                if (i == 0) view.down(x, y, pressure, rub = false) else view.move(x, y, pressure)
-            }
-            view.up()
-        }
-        // A sine, its axis, and a resistor zigzag.
-        curve(Ui.DIM, 120f, 700f) { t -> Pair(840f * t, 0f) }
-        curve(Ui.BLUE, 120f, 700f) { t -> Pair(840f * t, -260f * kotlin.math.sin(2 * Math.PI * 2 * t).toFloat()) }
-        curve(Ui.BRIGHT, 200f, 1300f) { t ->
-            val n = (t * 8).toInt().coerceAtMost(7); val r = t * 8 - n
-            Pair(680f * t, if (n == 0 || n == 7) 0f else (if (n % 2 == 1) 1 else -1) * 90f * (1 - 2 * kotlin.math.abs(r - 0.5f)))
-        }
-        curve(Ui.YELLOW, 380f, 1600f) { t -> Pair(300f * kotlin.math.cos(2 * Math.PI * t).toFloat() * 0.5f + 150f, 120f * kotlin.math.sin(2 * Math.PI * t).toFloat()) }
-        return activity
-    }
+    private fun set(field: String, value: Any) = MicService::class.java.getDeclaredField(field)
+        .apply { isAccessible = true }.set(null, value)
 
     /** Opens the main screen and waits for its network work to reach the views. */
-    private fun open(ticks: Int = 30): Activity {
+    private fun open(ticks: Int): Activity {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         repeat(ticks) {
             Thread.sleep(100)
-            shadowOf(Looper.getMainLooper()).idle()
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
         }
         return activity
     }
-
-    private fun save(activity: Activity, name: String) = saveView(activity.window.decorView, 1080, 2340, name)
 
     private fun layout(view: View, width: Int, height: Int) {
         view.measure(
@@ -130,4 +126,6 @@ class ScreensTest {
         File(out).mkdirs()
         File(out, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    private companion object { var paired: Link? = null }
 }

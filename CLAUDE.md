@@ -3,21 +3,17 @@
 Links Juanma's phone and tablet (Android) to the PC over the home Wi-Fi. Part of the ecosystem:
 https://claude.ai/artifact/PHQmVerxfbkkCipzxGaF2d
 
-**Does:** pairing by QR (once per device); `mic` (the device's microphone becomes a capture
-device on the PC); `share` (Compartir → A la compu: text and images land in the PC clipboard,
-other files in ~/Downloads; shared away from home, it waits on the device and lands in
-~/Downloads once the PC answers); `actions` (buttons in the app and in a home-screen widget that run commands listed on the PC);
-`board` (Pizarra: draw with the stylus or a finger, the image goes to the PC clipboard through `share`; app only);
-`inbox` (`enlace send <files> | --text | --clipboard` on the PC queues things the app fetches
-when it opens: text to the device clipboard, images to its gallery, files to Downloads);
-`enlace lamp` (PC command for the Tuya Wi-Fi bulbs, `pc/src/enlace/lamps.py`; the phone reaches
-it through action buttons; `enlace lamp signal` pulses it as a notice); `enlace present` (is a
-device on the home network: no app involved); `enlace usage` (what
-the devices used, from a local trace with no content).
-**Does not:** work outside the LAN, run in the background (one exception: with shared items
-waiting, a system job retries on Wi-Fi until they are delivered), push to a closed app, or
-touch any other app's data. No accounts, no cloud, no adb (one exception:
-`enlace lamp link` logs in to Smart Life once to fetch the bulbs' keys; control is local).
+**Does:** pairing by QR (once per device); `mic` (the device's microphone becomes a capture device on the PC: the
+main use from the phone); `lamp` (the bulb's level; the app talks to the bulb itself, so it works with the PC off);
+`sound` (the PC's volume and what is playing); `power` (lock, restart, shut down, and turn on by wake-on-LAN); `share`
+(Compartir → A la compu: text and images land in the PC clipboard, other files in ~/Downloads; away from home it waits
+on the device); `inbox` (`enlace send <files> | --text | --clipboard` queues things the app fetches when it opens);
+`actions` (extra buttons that run commands listed on the PC). A home-screen widget and quick-settings tiles.
+On the PC: `enlace lamp` (Tuya Wi-Fi bulbs, `pc/src/enlace/lamps.py`; `lamp signal` pulses it as a notice),
+`enlace present` (is a device on the home network), `enlace usage` (what the devices used: no content).
+**Does not:** work outside the LAN, run in the background (exceptions: the microphone while it is on, and a system job
+while shared items wait), push to a closed app, or touch any other app's data. No accounts, no cloud, no adb (one
+exception: `enlace lamp link` logs in to Smart Life once for the bulbs' keys).
 
 - **Two halves, one contract.** `pc/` (Python, asyncio, `uv`) is the service; `app/` (Kotlin,
   views built in code, no Compose) is the Android app. They only share `docs/contract.md` and
@@ -28,7 +24,7 @@ touch any other app's data. No accounts, no cloud, no adb (one exception:
   a new entry in `~/.config/enlace/actions.toml`: no code at all.
 - UI text in Rioplatense Spanish, all in `app/.../Strings.kt`. PC notifications, code, comments
   and commits in English. Look: from `Ui.kt`, never style a view by hand; it is the one of all his
-  apps, `~/projects/estilo` (`estilo sync enlace` writes `Glyphs.kt`, the colours and the app icon).
+  apps, `~/projects/estilo` (`estilo sync enlace` writes `Glyphs.kt`, `UpdateCard.java`, the colours and the app icon).
 - Design changes: rendered variants first (`tools/screens.sh` draws the real screens), he picks.
 - Signing key: `~/.config/enlace/signing/`, never in git or Drive. Losing it means reinstalling
   the app on every device. PC state (certificate, paired devices): `~/.local/state/enlace/`.
@@ -37,7 +33,7 @@ touch any other app's data. No accounts, no cloud, no adb (one exception:
   --editable pc`), started by `enlace.service` in dotfiles: restart it after changing `pc/`.
 - **Releases are cut on this PC**, not in CI (the key stays here): `tools/release.sh` on a pushed
   `main` builds, checks and publishes `enlace.apk` as GitHub Release `v<commit count>`. The app
-  checks the latest release when it opens and offers to update (`core/Updater.kt`); the repo is
+  checks the latest release when it opens and offers to update (`core/UpdateCard.java`); the repo is
   public for that, so nothing secret or personal goes in it. CI (`check.yml`) only tests.
 - Branch + PR per change; a merged change that touches `app/` is followed by a release.
 
@@ -46,7 +42,7 @@ touch any other app's data. No accounts, no cloud, no adb (one exception:
 ```bash
 (cd pc && uv run pytest -q)                  # PC: contract, core over real TLS, modules
 gradle testDebugUnitTest assembleDebug       # app: contract; builds the APK
-tools/interop.sh [--mic]                     # the app's real link code against the real service
+tools/interop.sh [--mic] [--lamp]            # the app's real link code against the real service (and bulb)
 tools/screens.sh                             # real screens to PNG, no device
 claude-budget                                # startup context, goal < 3000 tokens
 ```

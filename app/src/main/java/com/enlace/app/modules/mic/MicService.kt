@@ -18,11 +18,11 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.service.quicksettings.TileService
 import com.enlace.app.MainActivity
 import com.enlace.app.R
 import com.enlace.app.Strings
-import com.enlace.app.Ui
 import com.enlace.app.core.Link
 import com.enlace.app.core.LinkException
 import com.enlace.app.core.Messages
@@ -55,6 +55,23 @@ class MicService : Service() {
 
         @Volatile var state = State.OFF
             private set
+
+        /** Since when it is on ([SystemClock.elapsedRealtime]), and how loud it is now, 0 to 1. */
+        @Volatile var since = 0L
+            private set
+        @Volatile var level = 0f
+            private set
+
+        /** The loudness of 16-bit samples, by ear: a whisper shows and a shout does not go over. */
+        fun loudness(pcm: ByteArray, length: Int): Float {
+            var sum = 0.0
+            for (i in 0 until length - 1 step 2) {
+                val sample = (pcm[i].toInt() and 0xFF or (pcm[i + 1].toInt() shl 8)) / 32768.0
+                sum += sample * sample
+            }
+            val decibels = 10 * kotlin.math.log10(sum / maxOf(1, length / 2) + 1e-9)
+            return ((decibels + 60) / 50).toFloat().coerceIn(0f, 1f)
+        }
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, MicService::class.java))
@@ -125,7 +142,7 @@ class MicService : Service() {
         }
         if (fatal != null && !stopping) {
             main.post {
-                notifyLost()
+                notifyOver(Strings.MIC_LOST)
                 shutDown()
             }
         }
@@ -157,6 +174,7 @@ class MicService : Service() {
             setState(State.ON)
             notifyOngoing(Strings.MIC_ON + "  ·  " + opened.pc.name)
             onStreaming()
+            thread(name = "enlace-mic-listen") { listen(opened) }
 
             val header = Messages.micAudio()
             val full = Protocol.head(header, FRAME_BYTES)
@@ -164,6 +182,7 @@ class MicService : Service() {
             while (!stopping) {
                 val n = record.read(buffer, 0, buffer.size)
                 if (n <= 0) throw java.io.IOException("microphone stopped")
+                level = loudness(buffer, n)
                 lastWrite = System.currentTimeMillis()
                 opened.sendRaw(if (n == FRAME_BYTES) full else Protocol.head(header, n), buffer, n)
                 lastWrite = 0L
@@ -177,6 +196,15 @@ class MicService : Service() {
             opened.close()
             link = null
         }
+    }
+
+    /** The PC only speaks to say that nobody has used the microphone for a long while. */
+    private fun listen(open: Link) {
+        val idle = try { open.read().type == "idle" } catch (e: Exception) { false }
+        if (idle && !stopping) main.post {
+            notifyOver(Strings.MIC_IDLE)
+            shutDown()
+        } else open.close()
     }
 
     /**
@@ -200,8 +228,9 @@ class MicService : Service() {
     // --- state, notifications, locks ---------------------------------------
 
     private fun setState(next: State) {
+        if (next == State.ON && state != State.ON) since = SystemClock.elapsedRealtime()
         state = next
-        main.post { MicModule.show() }
+        main.post { MicModule.show(this) }
         TileService.requestListeningState(this, ComponentName(this, MicTile::class.java))
     }
 
@@ -225,7 +254,7 @@ class MicService : Service() {
             .setContentTitle(text)
             .setContentIntent(open)
             .setOngoing(true)
-            .setColor(Ui.ACCENT)
+            .setColor(getColor(R.color.accent))
             .addAction(Notification.Action.Builder(null, Strings.MIC_TURN_OFF, stop).build())
             .build()
     }
@@ -243,7 +272,7 @@ class MicService : Service() {
         getSystemService(NotificationManager::class.java).notify(ONGOING, ongoing(text))
     }
 
-    private fun notifyLost() {
+    private fun notifyOver(text: String) {
         channel()
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -251,7 +280,7 @@ class MicService : Service() {
             LOST,
             Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_mic)
-                .setContentTitle(Strings.MIC_LOST)
+                .setContentTitle(text)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build(),

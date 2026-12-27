@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.enlace.app.MainActivity
+import com.enlace.app.R
 import com.enlace.app.Strings
 import com.enlace.app.Ui
 import com.enlace.app.core.Messages
@@ -42,8 +43,11 @@ object InboxModule : Module {
     private var busy = false
     private var rows: LinearLayout? = null
 
-    override fun card(activity: MainActivity): View {
-        val card = Ui.card(activity, "download", Strings.INBOX, Strings.INBOX_ABOUT)
+    override fun card(activity: MainActivity): View? {
+        rows = null
+        if (received.isEmpty()) return null
+        val card = Ui.card(activity)
+        Ui.head(card, Strings.INBOX)
         val list = Ui.column(activity)
         card.addView(list, LinearLayout.LayoutParams(-1, -2))
         rows = list
@@ -60,9 +64,10 @@ object InboxModule : Module {
             if (items != null) for (i in 0 until items.length()) items.optJSONObject(i)?.let { waiting.add(it) }
             next(activity, waiting)
         }
-        // A reply that never reaches the screen (it was closed) must not block the next open.
-        rows?.postDelayed({ busy = false }, 60_000)
     }
+
+    /** The replies on their way will not reach the screen: the next time starts again. */
+    override fun leave(activity: MainActivity) { busy = false }
 
     /** Fetch, save and confirm one item, then the following one. */
     private fun next(activity: MainActivity, waiting: MutableList<JSONObject>) {
@@ -114,7 +119,7 @@ object InboxModule : Module {
         saved.add(id)
         received.add(0, item)
         Toast.makeText(activity, item.where + ": " + item.label, Toast.LENGTH_SHORT).show()
-        fill(activity)
+        if (rows == null) activity.render() else fill(activity)
     }
 
     private fun fill(activity: MainActivity) {
@@ -124,10 +129,10 @@ object InboxModule : Module {
             val row = Ui.column(activity).apply {
                 val pad = Ui.dp(activity, 12f)
                 setPadding(pad, Ui.dp(activity, 9f), pad, Ui.dp(activity, 9f))
-                background = Ui.rounded(Ui.RAISED, 14f, activity)
+                background = Ui.touchable(activity, R.color.field, 14f)
             }
-            row.addView(Ui.text(activity, item.label, 14.5f, Ui.BRIGHT).apply { maxLines = 1 })
-            row.addView(Ui.text(activity, item.where, 12.5f, Ui.DIM))
+            row.addView(Ui.text(activity, item.label, 15f, R.color.ink).apply { maxLines = 1 })
+            row.addView(Ui.text(activity, item.where, 13f, R.color.muted))
             if (item.uri != null) row.setOnClickListener { open(activity, item) }
             list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(activity, 10f) })
         }

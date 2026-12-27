@@ -5,6 +5,9 @@ The device sends raw PCM frames. They are piped into `pw-cat` running as an
 source, not a monitor: Chromium hides monitors). The node exists exactly as
 long as the process, so there is nothing to unload afterwards.
 
+A microphone left on drains the device all night, so when nothing on the PC
+has listened to it for a while it is turned off, on both sides.
+
 Does not: process the audio (no gain, no noise suppression; whatever records
 does its own), or keep anything on disk.
 """
@@ -24,6 +27,14 @@ RATES = (48000, 44100, 16000)
 # queue would turn one network hiccup into permanent delay.
 MAX_BACKLOG_SECONDS = 0.1
 F_SETPIPE_SZ = 1031
+IDLE_SECONDS = 30 * 60
+IDLE_CHECK_SECONDS = 60
+
+
+def heard(sources: str, outputs: str) -> bool:
+    """Is any program recording from the node? (both as `pactl list short` prints them)"""
+    ids = {line.split("\t")[0] for line in sources.splitlines() if line.split("\t")[1:2] == [NODE]}
+    return any(line.split("\t")[1:2] and line.split("\t")[1] in ids for line in outputs.splitlines())
 
 
 class Mic(Module):
@@ -35,6 +46,7 @@ class Mic(Module):
         self.backlog_limit = 0
         self.previous_default = ""
         self.started_at = 0.0
+        self.watcher: asyncio.Task | None = None
 
     async def handle(self, session, header, body):
         kind = header.get("type")
@@ -89,6 +101,7 @@ class Mic(Module):
             self.previous_default = default.strip()
             await self._use(NODE)
             self.started_at = time.time()
+            self.watcher = asyncio.create_task(self._watch(session))
             await session.send({"module": self.name, "type": "started"})
             await desktop.notify("Microphone", f"{session.name} connected")
         else:
@@ -113,6 +126,21 @@ class Mic(Module):
         for line in out.splitlines():
             await desktop.run("pactl", "move-source-output", line.split("\t")[0], source)
 
+    async def _watch(self, session):
+        """Turns the microphone off when nothing has listened for IDLE_SECONDS."""
+        last = time.time()
+        while session is self.owner:
+            await asyncio.sleep(IDLE_CHECK_SECONDS)
+            _, sources = await desktop.run("pactl", "list", "short", "sources")
+            _, outputs = await desktop.run("pactl", "list", "short", "source-outputs")
+            if heard(sources, outputs):
+                last = time.time()
+            elif time.time() - last >= IDLE_SECONDS and session is self.owner:
+                self.watcher = None  # so that stopping does not cancel this very task
+                await session.send({"module": self.name, "type": "idle"})
+                await self._stop()
+                return
+
     def _audio(self, session, body):
         if session is not self.owner or self.proc is None or not body:
             return
@@ -124,6 +152,9 @@ class Mic(Module):
     async def _stop(self, quiet: bool = False):
         proc, owner = self.proc, self.owner
         self.proc = self.owner = None
+        if self.watcher is not None:
+            self.watcher.cancel()
+            self.watcher = None
         if proc is None:
             return
         if self.started_at and owner is not None:

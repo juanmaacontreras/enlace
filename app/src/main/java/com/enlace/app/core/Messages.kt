@@ -51,4 +51,31 @@ object Messages {
 
     fun inboxDone(id: String): JSONObject =
         JSONObject().put("module", "inbox").put("type", "done").put("id", id)
+
+    fun lampGet(): JSONObject = JSONObject().put("module", "lamp").put("type", "get")
+
+    fun lampSet(on: Boolean?, brightness: Int?, temp: Int?): JSONObject =
+        JSONObject().put("module", "lamp").put("type", "set").apply {
+            if (on != null) put("on", on)
+            if (brightness != null) put("brightness", brightness)
+            if (temp != null) put("temp", temp)
+        }
+
+    fun soundGet(): JSONObject = JSONObject().put("module", "sound").put("type", "get")
+
+    fun soundVolume(volume: Int): JSONObject =
+        JSONObject().put("module", "sound").put("type", "set").put("volume", volume)
+
+    fun soundMute(muted: Boolean): JSONObject =
+        JSONObject().put("module", "sound").put("type", "set").put("muted", muted)
+
+    /** [what]: play-pause, next or previous. */
+    fun soundPlayer(what: String): JSONObject =
+        JSONObject().put("module", "sound").put("type", "player").put("do", what)
+
+    fun powerGet(): JSONObject = JSONObject().put("module", "power").put("type", "get")
+
+    /** [what]: lock, restart or off. */
+    fun powerDo(what: String): JSONObject =
+        JSONObject().put("module", "power").put("type", "do").put("what", what)
 }

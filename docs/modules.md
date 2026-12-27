@@ -1,10 +1,10 @@
 # Adding a feature
 
 First ask whether it needs code at all. **Something the PC does when a button is tapped**
-(lock, switch audio output, pause, open something) is four lines in
-`~/.config/enlace/actions.toml`; the app re-reads the list every time it opens. The lamp
-buttons are exactly that: entries that run `enlace lamp toggle`, `enlace lamp brightness +20`,
-`enlace lamp on --temp warm --brightness 15` (`enlace lamp -h` lists the rest).
+(switch audio output, open something, run a script) is four lines in
+`~/.config/enlace/actions.toml`; the app re-reads the list every time it opens and shows its card only
+if there is something in it. What has a level or a state (light, volume, power) is not a button there:
+he left the old ones unused because they did not say how much there was.
 
 A feature that needs something from the device (a sensor, a permission, a stream) is a module:
 
@@ -19,10 +19,10 @@ A feature that needs something from the device (a sensor, a permission, a stream
    their own block in the manifest under a `<!-- module: name -->` comment. Text in `Strings.kt`.
 4. `tools/interop.sh`: extend `LinkInteropTest` so the new messages cross the real link.
 
-A feature that only **captures something on the device and sends it** (the board: a drawing
-that goes out as an image) needs no contract and no PC file: it is an app package whose
-`Module` sets `via` to the module it sends through (`share`) and hands the file to `Sender`.
-It is shown whenever that module is.
+What the module's card shows is decided each time the PC comes or goes: `card` returns null when there is
+nothing worth showing (`share` with nothing waiting, `inbox` with nothing arrived). `open` is for what works
+without the PC (the lamp), `refresh` for when it has just answered, `tick` for what changes on its own, and
+`leave` gives back what it holds. A level uses `LevelBar` and sends through `Latest`, one change at a time.
 
 Removing a module is deleting those pieces. Because `welcome.modules` is the intersection, a
 device with an older app and a PC with a newer service (or the reverse) keep working: the module
@@ -41,6 +41,4 @@ the other side lacks is simply not shown.
 
 ## Icons for action buttons
 
-`lock, play, next, previous, volume-up, volume-down, mute, power, screen, moon, bolt, bulb,
-bright-up, bright-down, mic, share`.
-A new one is one line of 24×24 path data in `Icons` (`Ui.kt`); unknown names draw a dot.
+The names in `Glyphs.kt` (the list is in `~/projects/estilo`, `apps.toml`, `[enlace]`); unknown names draw a dot.
