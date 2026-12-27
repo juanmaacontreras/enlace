@@ -12,9 +12,10 @@ object Strings {
     const val PAIR_BAD_QR = "Ese QR no es de Enlace"
     const val PAIR_EXPIRED = "El QR venció. Generá uno nuevo en la compu."
     const val PAIR_UNREACHABLE = "No llegué a la compu. Fijate que estén en el mismo Wi-Fi."
-    const val PAIRED = "Vinculado con"
+    const val PAIRED = "Vinculado con la compu"
 
     const val SEARCHING = "buscando"
+    const val PC = "La compu"
     const val CONNECTED = "conectada"
     const val PC_OFF = "apagada"
     const val PC_TURNING_OFF = "apagándose"

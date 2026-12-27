@@ -10,6 +10,7 @@ it was also easy to turn it on by mistake. Of three drawings he took the first o
 - While it turns on, off or restarts, a ring fills with the time, ever slower: it is an estimate, and never full before it is so.
 - **Found while trying it, in v34 too:** five or more quick touches on "Apagar" also landed on the "Apagar" that confirms
   it, and turned the PC off. Of touches in a row a sheet now takes none until they stop.
+- The PC is "La compu" everywhere. Its host name, "arch", was the title of the screen: "queda feo".
 
 ## Turning the PC off and on, and quick touches (2026-12-27, later)
 

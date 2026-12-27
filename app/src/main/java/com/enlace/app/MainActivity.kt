@@ -25,8 +25,8 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * The one screen. Unlinked: how to pair and a scan button. Linked: the PC's
- * name and state, then the card of each module that has something to show. It knows
+ * The one screen. Unlinked: how to pair and a scan button. Linked: the PC and
+ * its state, then the card of each module that has something to show. It knows
  * nothing about what a module does; it only asks each one for its card.
  *
  * While it is open it keeps looking for the PC by itself: there is nothing to retry by hand.
@@ -244,13 +244,12 @@ class MainActivity : Activity() {
     /** What the modules show changed: some card appears or leaves. */
     fun render() {
         root.removeAllViews()
-        val linked = Prefs.pc(this)
-        if (linked == null) {
+        if (Prefs.pc(this) == null) {
             renderUnlinked()
             return
         }
         val modules = Modules.all.filter { it.name in Prefs.modules(this) }
-        root.addView(header(linked.name, if (pc == Pc.ONLINE) modules.firstNotNullOfOrNull { it.corner(this) } else null))
+        root.addView(header(if (pc == Pc.ONLINE) modules.firstNotNullOfOrNull { it.corner(this) } else null))
 
         val columns = List(if (wide) 2 else 1) { Ui.column(this) }
         for (module in modules) {
@@ -275,7 +274,7 @@ class MainActivity : Activity() {
         }, Ui.place(this, -1, -2, top = 14f))
     }
 
-    private fun header(name: String, corner: View?) = Ui.row(this).apply {
+    private fun header(corner: View?) = Ui.row(this).apply {
         val (line, dot) = when (pc) {
             Pc.SEARCHING -> Strings.SEARCHING to R.color.muted
             Pc.ONLINE -> Strings.CONNECTED to R.color.up
@@ -286,7 +285,7 @@ class MainActivity : Activity() {
         }
         minimumHeight = Ui.dp(context, 48f)
         addView(Ui.column(context).apply {
-            addView(Ui.text(context, name, 26f, R.color.ink, bold = true))
+            addView(Ui.text(context, Strings.PC, 26f, R.color.ink, bold = true))
             addView(Ui.row(context).apply {
                 addView(View(context).apply { background = Ui.rounded(context, dot, 4f) },
                     Ui.place(context, Ui.dp(context, 8f), Ui.dp(context, 8f)))
@@ -352,7 +351,7 @@ class MainActivity : Activity() {
                 val paired = Link.pair(this, target, Modules.names)
                 Prefs.putModules(this, paired.modules)
                 paired.close()
-                Strings.PAIRED + " " + (Prefs.pc(this)?.name ?: "")
+                Strings.PAIRED
             } catch (e: LinkException) {
                 if (e.code == LinkException.BAD_PAIR_CODE) Strings.PAIR_EXPIRED else Strings.PAIR_UNREACHABLE
             }

@@ -136,9 +136,8 @@ class Link private constructor(
                 }
                 val shared = HashSet<String>()
                 welcome.header.optJSONArray("modules")?.let { for (i in 0 until it.length()) shared.add(it.getString(i)) }
-                val name = welcome.header.optJSONObject("pc")?.optString("name")?.takeIf { it.isNotEmpty() } ?: pc.name
                 val token = welcome.header.optString("token").takeIf { it.isNotEmpty() } ?: pc.token
-                return Link(socket, pc.copy(name = name, token = token), shared)
+                return Link(socket, pc.copy(token = token), shared)
             } catch (e: LinkException) {
                 runCatching { socket.close() }
                 throw e

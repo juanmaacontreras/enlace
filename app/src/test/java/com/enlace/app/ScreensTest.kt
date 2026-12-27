@@ -74,7 +74,7 @@ class ScreensTest {
         val link = paired ?: Link.connect(PairUri.parse(uri)!!.pc, Device("screens", "Redmi Note 11"),
             Modules.names, pair = PairUri.parse(uri)!!.code).also { it.close(); paired = it }
         context.getSharedPreferences("enlace", Context.MODE_PRIVATE).edit().putString("device_id", "screens").commit()
-        Prefs.save(context, link.pc.copy(name = "arch"))
+        Prefs.save(context, link.pc)
         Lamp.learn(context, JSONObject("""{"id":"b","key":"$BULB","ip":"127.0.0.1","version":3.5}"""))
         val linked = open(30)
         save("2-vinculado", linked.window.decorView)
@@ -104,7 +104,7 @@ class ScreensTest {
         set("state", MicService.State.OFF)
 
         // The PC is off, and two things shared since wait for it.
-        Prefs.save(context, link.pc.copy(name = "arch", host = "192.0.2.77", id = "not-here"))
+        Prefs.save(context, link.pc.copy(host = "192.0.2.77", id = "not-here"))
         Prefs.putJson(context, "wake", JSONObject("""{"mac":"aa:bb:cc:dd:ee:ff","broadcast":"","wakes":true}"""))
         for (text in listOf("https://campus.example/tp3", "apunte")) {
             val file = File.createTempFile("item", null, context.cacheDir).apply { writeText(text) }

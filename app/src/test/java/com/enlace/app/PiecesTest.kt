@@ -140,7 +140,7 @@ class PiecesTest {
     @Test fun aDoubleTouchDoesNotAlsoConfirm() {
         var off = 0
         val activity = activity()
-        Ui.Sheet(activity, "arch").tiles(Triple("power", "Apagar") { Ui.Sheet(activity, "¿Apagar?").choice("Apagar") { off++ }.show() }).show()
+        Ui.Sheet(activity, Strings.PC).tiles(Triple("power", "Apagar") { Ui.Sheet(activity, "¿Apagar?").choice("Apagar") { off++ }.show() }).show()
         pass(500)
         fun press() = ShadowDialog.getLatestDialog().press("Apagar")
         repeat(9) { press(); pass(100) }  // nearly a second of them, each on the "Apagar" there is by then
@@ -189,7 +189,7 @@ class PiecesTest {
     private fun withBulb(test: (ActivityController<MainActivity>, FakeBulb) -> Unit) {
         FakeBulb(BULB.toByteArray(), Bulb.PORT).use { bulb ->
             Home.pretend = true
-            Prefs.save(context, Pc("a", "arch", "127.0.0.1", 1, "ff", "token"))
+            Prefs.save(context, Pc("a", "127.0.0.1", 1, "ff", "token"))
             Prefs.putModules(context, setOf("lamp", "power"))
             Lamp.learn(context, JSONObject("""{"id":"b","key":"$BULB","ip":"127.0.0.1","version":3.5}"""))
             test(Robolectric.buildActivity(MainActivity::class.java).setup(), bulb)
@@ -212,6 +212,7 @@ class PiecesTest {
         fun touch() = screen.get().window.decorView.named(Strings.POWER_WAKE).performClick()
         fun answer(label: String) = ShadowDialog.getLatestDialog().press(label)
         assertTrue(screen.shows(Strings.POWER_ON))
+        assertTrue(screen.has(Strings.PC))
         touch(); touch(); answer(Strings.POWER_ON)  // three touches in a row: the last is on the question that has just come up
         assertFalse("it turned on without being asked", screen.has(Strings.POWER_WAKING))
         pass(500); answer(Strings.CANCEL)
@@ -252,7 +253,7 @@ class PiecesTest {
     private fun activity(): Activity = Robolectric.buildActivity(Activity::class.java).apply { get().setTheme(R.style.Theme_Enlace) }.setup().get()
 
     private fun sheet(fill: (Ui.Sheet) -> Ui.Sheet): Dialog {
-        fill(Ui.Sheet(activity(), "arch")).show()
+        fill(Ui.Sheet(activity(), Strings.PC)).show()
         shadowOf(Looper.getMainLooper()).idle()
         return ShadowDialog.getLatestDialog()
     }
@@ -330,7 +331,7 @@ class PiecesTest {
 
     @Test fun unlinkingForgetsTheBulbAndThePcButNotWhoThisIs() {
         val id = Prefs.deviceId(context)
-        Prefs.save(context, Pc("a", "arch", "192.168.0.38", 47800, "ff", "token"))
+        Prefs.save(context, Pc("a", "192.168.0.38", 47800, "ff", "token"))
         Lamp.learn(context, JSONObject("""{"id":"b","key":"k","ip":"192.168.0.50","version":3.5}"""))
         assertTrue(Lamp.known(context))
         Prefs.unlink(context)

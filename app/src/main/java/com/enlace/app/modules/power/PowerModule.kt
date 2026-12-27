@@ -85,7 +85,7 @@ object PowerModule : Module {
     }
 
     private fun menu(activity: MainActivity) {
-        Ui.Sheet(activity, Prefs.pc(activity)?.name ?: Strings.POWER).tiles(
+        Ui.Sheet(activity, Strings.PC).tiles(
             Triple("lock", Strings.POWER_LOCK) { lock(activity) },
             Triple("restart", Strings.POWER_RESTART) { confirm(activity, "restart", Strings.POWER_RESTART) },
             Triple("power", Strings.POWER_OFF) { confirm(activity, "off", Strings.POWER_OFF) },
