@@ -54,6 +54,15 @@ public final class UpdateCard {
     /** Whose colours: the system's, or the ones the app was told to use. */
     public enum Look { SYSTEM, DARK, LIGHT }
 
+    /** Where the releases are. {@link #GITHUB} unless the app says another. Both are called off the main thread. */
+    public interface Source {
+        /** The newest version, or 0 if there is no way to know. */
+        long latest() throws Exception;
+
+        /** Its APK, not connected yet. */
+        HttpURLConnection open(long version) throws Exception;
+    }
+
     enum Step { NEW, PERMISSION, DOWNLOADING, READY, FAILED }
 
     static final String REPO = "juanmaacontreras/enlace";
@@ -68,6 +77,7 @@ public final class UpdateCard {
 
     // Of the app and not of a screen: turning the device rebuilds the screen, and the download goes on. Main thread only.
     static String site = "https://github.com";
+    public static Source source;
     static long offered, askedAt, closedAt;
     static int percent;
     static Step step = Step.NEW;
@@ -102,45 +112,58 @@ public final class UpdateCard {
         }
     }
 
-    // --- GitHub ------------------------------------------------------------------------------------------------------
+    // --- the releases ------------------------------------------------------------------------------------------------
 
     private static void ask(Activity activity, Look look, boolean aloud) {
         askedAt = SystemClock.elapsedRealtime();
         new Thread(() -> {
-            long latest = latest();
+            long latest = 0;
+            try {
+                latest = source.latest();
+            } catch (Exception e) {
+                Log.w("UpdateCard", "nobody says which is the newest version", e);
+            }
+            long newest = latest;
             MAIN.post(() -> {
                 long installed = installed(activity);
-                if (latest == 0) askedAt = 0;  // no network: ask again the next time
-                if (latest > installed && latest != offered) {
-                    offered = latest;
+                if (newest == 0) askedAt = 0;  // no network: ask again the next time
+                if (newest > installed && newest != offered) {
+                    offered = newest;
                     step = file(activity).isFile() ? Step.READY : Step.NEW;
                 }
-                if (latest > installed) show(activity, look);
-                else if (aloud) say(activity, latest == 0 ? "No pude consultar. Revisá la conexión." : "Ya tenés la última versión (v" + installed + ")");
+                if (newest > installed) show(activity, look);
+                else if (aloud) say(activity, newest == 0 ? "No pude consultar. Revisá la conexión." : "Ya tenés la última versión (v" + installed + ")");
             });
         }, "update-check").start();
     }
 
     /**
-     * The newest release, from where the page /releases/latest sends to, or 0. Not from GitHub's API: that one takes 60
+     * The public repo's releases. The newest is where the page /releases/latest sends to. Not from GitHub's API: that one takes 60
      * questions an hour from all the devices of a house together, and past them it answered nothing and no update was
      * ever offered (2026-12-02).
      */
-    static long latest() {
-        HttpURLConnection connection = null;
-        try {
-            connection = (HttpURLConnection) new URL(site + "/" + REPO + "/releases/latest").openConnection();
+    static final Source GITHUB = new Source() {
+        @Override public long latest() throws IOException {
+            HttpURLConnection connection = (HttpURLConnection) new URL(site + "/" + REPO + "/releases/latest").openConnection();
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod("HEAD");
             connection.setRequestProperty("User-Agent", "android-app");
             connection.setConnectTimeout(10_000);
             connection.setReadTimeout(10_000);
-            return connection.getResponseCode() / 100 == 3 ? version(connection.getHeaderField("Location")) : 0;
-        } catch (Exception e) {
-            return 0;
-        } finally {
-            if (connection != null) connection.disconnect();
+            try {
+                return connection.getResponseCode() / 100 == 3 ? version(connection.getHeaderField("Location")) : 0;
+            } finally {
+                connection.disconnect();
+            }
         }
+
+        @Override public HttpURLConnection open(long version) throws IOException {
+            return (HttpURLConnection) new URL(site + "/" + REPO + "/releases/download/v" + version + "/" + ASSET).openConnection();
+        }
+    };
+
+    static {
+        source = GITHUB;
     }
 
     /** The N of an address that ends in /releases/tag/vN, or 0. */
@@ -152,12 +175,11 @@ public final class UpdateCard {
     interface Progress { void at(int percent); }
 
     /** To a ".part" that takes its name only when it is whole: {@code to} is the entire file or is not there. */
-    static void download(String from, File to, Progress progress) throws IOException {
+    static void download(HttpURLConnection connection, File to, Progress progress) throws IOException {
         File folder = to.getParentFile(), part = new File(to.getPath() + ".part");
         folder.mkdirs();
         File[] old = folder.listFiles((dir, name) -> name.startsWith("update-"));
         if (old != null) for (File file : old) file.delete();
-        HttpURLConnection connection = (HttpURLConnection) new URL(from).openConnection();
         connection.setConnectTimeout(15_000);
         connection.setReadTimeout(20_000);
         try {
@@ -208,11 +230,11 @@ public final class UpdateCard {
         move(Step.DOWNLOADING);
         Context app = activity.getApplicationContext();
         File to = file(app);
-        String from = site + "/" + REPO + "/releases/download/v" + offered + "/" + ASSET;
+        long version = offered;
         new Thread(() -> {
             Step end = Step.READY;
             try {
-                download(from, to, now -> MAIN.post(() -> {
+                download(source.open(version), to, now -> MAIN.post(() -> {
                     percent = now;
                     refresh();
                 }));

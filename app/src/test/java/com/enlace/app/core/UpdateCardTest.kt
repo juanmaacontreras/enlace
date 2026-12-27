@@ -15,8 +15,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.URL
 import java.nio.file.Files
 import kotlin.concurrent.thread
 
@@ -52,14 +54,17 @@ class UpdateCardTest {
         return "http://127.0.0.1:${open.localPort}"
     }
 
+    private fun open(address: String) = URL(address).openConnection() as HttpURLConnection
+
     @Test fun theNewestVersionIsWhereLatestSends() {
         UpdateCard.site = site("302 Found\r\nLocation: https://github.com/o/r/releases/tag/v60\r\nContent-Length: 0")
-        assertEquals(60, UpdateCard.latest())
+        assertEquals(60, UpdateCard.GITHUB.latest())
+        assertEquals(UpdateCard.site + "/" + UpdateCard.REPO + "/releases/download/v60/" + UpdateCard.ASSET, UpdateCard.GITHUB.open(60).url.toString())
     }
 
     @Test fun anythingElseIsNoVersion() {
         UpdateCard.site = site("403 Forbidden\r\nContent-Length: 0")
-        assertEquals(0, UpdateCard.latest())
+        assertEquals(0, UpdateCard.GITHUB.latest())
         assertEquals("no release yet: the page itself", 0, UpdateCard.version("https://github.com/o/r/releases"))
         assertEquals(0, UpdateCard.version("https://github.com/o/r/releases/tag/nightly"))
         assertEquals(0, UpdateCard.version(null))
@@ -69,14 +74,14 @@ class UpdateCardTest {
         val to = File(folder, "update-v9.apk")
         File(folder, "update-v8.apk").writeText("old")
         val seen = ArrayList<Int>()
-        UpdateCard.download(site("200 OK\r\nContent-Length: ${apk.size}", apk), to) { seen.add(it) }
+        UpdateCard.download(open(site("200 OK\r\nContent-Length: ${apk.size}", apk)), to) { seen.add(it) }
         assertArrayEquals(apk, to.readBytes())
         assertEquals(100, seen.last())
         assertEquals(seen.sorted().distinct(), seen)
         assertEquals("the old one and the part are gone", listOf("update-v9.apk"), folder.list()!!.toList())
         server?.close()
         assertThrows(IOException::class.java) {
-            UpdateCard.download(site("200 OK\r\nContent-Length: ${apk.size}", apk.copyOf(1000)), to) {}
+            UpdateCard.download(open(site("200 OK\r\nContent-Length: ${apk.size}", apk.copyOf(1000))), to) {}
         }
         assertEquals(0, folder.list()!!.size)
     }
