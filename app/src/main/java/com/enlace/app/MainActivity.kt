@@ -201,7 +201,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmUnlink() {
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        AlertDialog.Builder(this, R.style.Theme_Enlace_Dialog)
             .setMessage(Strings.UNLINK_CONFIRM)
             .setPositiveButton(Strings.UNLINK) { _, _ ->
                 Prefs.unlink(this)

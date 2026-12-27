@@ -7,6 +7,12 @@
         <item name="android:colorAccent">@color/accent</item>
     </style>
 
+    <!-- Android's own is another grey, with teal buttons. -->
+    <style name="Theme.Enlace.Dialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog</item>
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+
     <!-- For activities that do one thing and leave without drawing anything. -->
     <style name="Theme.Enlace.Invisible" parent="android:Theme.Translucent.NoTitleBar">
         <item name="android:windowIsFloating">true</item>
