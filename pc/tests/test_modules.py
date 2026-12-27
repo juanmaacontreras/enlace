@@ -371,12 +371,13 @@ def test_mic_turned_on_and_off_in_a_hurry(tmp_path, monkeypatch):
     for name, script in {
         "pw-cat": f"touch {alive}/$$; trap 'rm -f {alive}/$$; exit' TERM; sleep 0.03; echo > {tmp_path}/source; while :; do sleep 0.02; done",
         "pactl": f"""case "$*" in "list short sources") [ -n "$(ls {alive})" ] && printf '84\tenlace-mic\n7\thers\n' || printf '7\thers\n';;
-                     get-default-source) cat {tmp_path}/default;; set-default-source*) echo $2 > {tmp_path}/default;; esac""",
+                     get-default-source) [ -n "$(ls {alive})" ] && cat {tmp_path}/default || echo hers;;
+                     set-default-source*) echo $2 > {tmp_path}/default;; esac""",
         "notify-send": "exit 0",
     }.items():
         (bin / name).write_text(f"#!/bin/sh\n{script}\n")
         (bin / name).chmod(0o755)
-    (tmp_path / "default").write_text("hers\n")
+    (tmp_path / "default").write_text("enlace-mic\n")  # as the last time left it: the PC takes it as soon as it is there
     monkeypatch.setenv("PATH", f"{bin}:{os.environ['PATH']}")
     start = FIXTURES["app_sends"]["mic_start"]
 

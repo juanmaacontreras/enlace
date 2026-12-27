@@ -81,6 +81,8 @@ class Mic(Module):
         if self.proc is not None:  # one microphone at a time; the newest wins
             await self._stop()
 
+        # Before ours exists: once chosen, the PC remembers it and goes back to it the moment it appears.
+        _, default = await desktop.run("pactl", "get-default-source")
         description = f"{session.name} (Enlace)".replace('"', "'")
         self.proc = await asyncio.create_subprocess_exec(
             "pw-cat", "--playback", "--raw", "--format", "s16",
@@ -105,7 +107,6 @@ class Mic(Module):
             # device-restore remembers a volume per device name; set it rather
             # than trust that a new node starts at 100%.
             await desktop.run("pactl", "set-source-volume", NODE, "100%")
-            _, default = await desktop.run("pactl", "get-default-source")
             self.previous_default = default.strip()
             await self._use(NODE)
             self.started_at = time.time()
