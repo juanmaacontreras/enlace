@@ -10,7 +10,9 @@ it was also easy to turn it on by mistake. Of three drawings he took the first o
 - While it turns on, off or restarts, a ring fills with the time, ever slower: it is an estimate, and never full before it is so.
 - **Found while trying it, in v34 too:** five or more quick touches on "Apagar" also landed on the "Apagar" that confirms
   it, and turned the PC off. Of touches in a row a sheet now takes none until they stop.
-- The PC is "La compu" everywhere. Its host name, "arch", was the title of the screen: "queda feo".
+- The title of the screen was the PC's host name, "arch" ("queda feo"); then "La compu" (v38: "queda peor… no puede ser así de
+  informal, pensá que es una aplicación más allá de que la use solo yo"). Now it is "Enlace", with the state under it, and every
+  text speaks like a product: "PC", "Encender", "elementos pendientes", what happened and not "no pude" (`estilo`, `docs/look.md`).
 
 ## Turning the PC off and on, and quick touches (2026-12-27, later)
 

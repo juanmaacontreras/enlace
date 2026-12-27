@@ -137,7 +137,7 @@ class ActionsWidget : AppWidgetProvider() {
             }
             views.setImageViewResource(icon, glyph)
             views.setOnClickPendingIntent(icon, set(context, what, 0))
-            views.setTextViewText(value, if (level == null) "" else if (on) Strings.percent(level) else Strings.OFF_SHORT)
+            views.setTextViewText(value, if (level == null) "" else Strings.percent(if (on) level else 0))
         }
 
         /** [step] 1 to 5 is a level; 0, off and on. */

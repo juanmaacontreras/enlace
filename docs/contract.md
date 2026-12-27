@@ -39,7 +39,7 @@ A device opens one connection per job (the screen, a share, the microphone strea
 
 `enlace pair` writes a one-time code (valid 2 minutes) and shows
 `enlace://pair?h=<host>&p=<port>&id=<pc id>&n=<pc name>&fp=<sha256 hex>&c=<code>` as a QR. The app
-drops the name, here and in `welcome`: a device has one PC, and on its screen it is "La compu".
+drops the name, here and in `welcome`: a device has one PC.
 
 ## Modules
 
