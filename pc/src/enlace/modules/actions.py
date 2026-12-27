@@ -17,47 +17,17 @@ from .. import store, usage
 from . import Module
 
 EXAMPLE = '''\
-# Buttons the Enlace app shows. Edit freely: the app re-reads this list every
-# time it opens. `icon` is one of: lock, play, next, previous, volume-up,
-# volume-down, mute, power, screen, moon, bolt, bulb, bright-up, bright-down
-# (anything else shows a dot). `group` is optional: buttons with the same group
-# sit together under that title in the home-screen widget.
-
-[[action]]
-id = "lock"
-label = "Bloquear"
-icon = "lock"
-run = "hyprlock"
-
-[[action]]
-id = "play-pause"
-label = "Play / Pausa"
-icon = "play"
-run = "playerctl play-pause"
-
-[[action]]
-id = "next"
-label = "Siguiente"
-icon = "next"
-run = "playerctl next"
-
-[[action]]
-id = "volume-down"
-label = "Volumen −"
-icon = "volume-down"
-run = "swayosd-client --output-volume lower"
-
-[[action]]
-id = "volume-up"
-label = "Volumen +"
-icon = "volume-up"
-run = "swayosd-client --output-volume raise"
-
-[[action]]
-id = "mute"
-label = "Silenciar"
-icon = "mute"
-run = "swayosd-client --output-volume mute-toggle"
+# Extra buttons for the Enlace app, each one a command of this PC. The app re-reads
+# this list every time it opens. `icon` is one of: lock, play, next, previous,
+# volume-up, volume-down, mute, power, screen, moon, bolt, bulb, warm, mic, share
+# (anything else shows a dot). Light, volume and power need no buttons: they have
+# their own place in the app.
+#
+# [[action]]
+# id = "browser"
+# label = "Navegador"
+# icon = "screen"
+# run = "xdg-open https://example.com"
 '''
 
 
@@ -84,8 +54,6 @@ def read() -> list[dict]:
             "label": str(entry.get("label") or ident),
             "icon": str(entry.get("icon") or ""),
             "run": run,
-            # Optional: buttons with the same group sit together under that title in the widget.
-            **({"group": str(entry["group"])[:24]} if entry.get("group") else {}),
         })
     return actions
 
@@ -104,7 +72,7 @@ class Actions(Module):
     async def handle(self, session, header, body):
         kind = header.get("type")
         if kind == "list":
-            public = [{k: a[k] for k in ("id", "label", "icon", "group") if k in a} for a in read()]
+            public = [{k: a[k] for k in ("id", "label", "icon")} for a in read()]
             await session.send({"module": self.name, "type": "list", "actions": public})
         elif kind == "run":
             ident = header.get("id")

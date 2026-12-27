@@ -7,7 +7,8 @@ import os
 import time
 from pathlib import Path
 
-from enlace.modules import actions, inbox, share
+from enlace import lamps
+from enlace.modules import actions, inbox, lamp, mic, power, share, sound
 
 FIXTURES = json.loads((Path(__file__).parents[2] / "contract" / "fixtures.json").read_text())
 
@@ -23,7 +24,7 @@ class FakeSession:
 
 
 def test_every_module_file_is_found():
-    assert sorted(modules.load()) == ["actions", "inbox", "mic", "share"]
+    assert sorted(modules.load()) == ["actions", "inbox", "lamp", "mic", "power", "share", "sound"]
 
 
 def test_safe_name_never_keeps_a_path():
@@ -73,7 +74,6 @@ run = "touch {marker}"
 
 [[action]]
 id = "fails"
-group = "Luz"
 run = "false"
 
 [[action]]
@@ -93,7 +93,7 @@ run = "true"
     listed, ran, failed, unknown = session.sent
     assert listed["actions"] == [
         {"id": "touch", "label": "Tocar", "icon": "bolt"},
-        {"id": "fails", "label": "fails", "icon": "", "group": "Luz"},
+        {"id": "fails", "label": "fails", "icon": ""},
     ]
     assert "run" not in json_dump(listed)  # commands never leave the PC
     assert ran == {"module": "actions", "type": "ran", "id": "touch", "ok": True}
@@ -116,7 +116,7 @@ def test_broken_actions_file_gives_no_buttons(tmp_path, monkeypatch):
 def test_example_actions_file_is_valid(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert actions.write_example() and not actions.write_example()
-    assert [a["id"] for a in actions.read()][:2] == ["lock", "play-pause"]
+    assert actions.read() == []  # only the explanation, with an example commented out
 
 
 class BodySession(FakeSession):
@@ -204,3 +204,171 @@ def test_usage_records_kinds_and_sizes_never_content(tmp_path, monkeypatch):
     assert "secret" not in usage.path().read_text()
     assert usage.summary(lines) == [("actions run ok", 1), ("share saved file", 1)]
     assert usage.read(days=30, now=time.time() + 31 * 86400) == []
+
+
+# --- lamp, sound, power ------------------------------------------------------
+
+def handled(module, header):
+    session = FakeSession()
+    asyncio.run(module.handle(session, header, b""))
+    return session.sent
+
+
+def fake_run(answers, calls):
+    """desktop.run, answering by the start of the command line and noting every call."""
+    async def run(*argv, **_):
+        line = " ".join(argv)
+        calls.append(line)
+        return 0, next((out for start, out in answers.items() if line.startswith(start)), "")
+    return run
+
+
+ONE_LAMP = [lamps.Lamp("Pieza", "b1", "0123456789abcdef", True)]
+
+
+def test_lamp_state_carries_the_way_to_reach_it_without_the_pc(monkeypatch):
+    monkeypatch.setattr(lamps, "read", lambda: ONE_LAMP)
+    monkeypatch.setattr(lamps, "_cache", lambda: {"b1": {"ip": "192.168.0.50", "version": 3.5}})
+    monkeypatch.setattr(lamps, "state", lambda one, quick: {"on": True, "brightness": 60, "temp": 80, "tint": "#fff"})
+    assert handled(lamp.Lamp(), {"type": "get"}) == [FIXTURES["pc_sends"]["lamp_state"]]
+
+
+def test_lamp_that_does_not_answer_and_no_lamp(monkeypatch):
+    def gone(*_, **__): raise lamps.LampError("off at the wall")
+    monkeypatch.setattr(lamps, "read", lambda: ONE_LAMP)
+    monkeypatch.setattr(lamps, "_cache", lambda: {})
+    monkeypatch.setattr(lamps, "state", gone)
+    monkeypatch.setattr(lamps, "apply", gone)
+    assert handled(lamp.Lamp(), {"type": "get"}) == [FIXTURES["pc_sends"]["lamp_unreachable"]]
+    assert handled(lamp.Lamp(), {"type": "set", "on": True}) == [FIXTURES["pc_sends"]["lamp_unreachable"]]
+    monkeypatch.setattr(lamps, "read", lambda: [])
+    assert handled(lamp.Lamp(), {"type": "get"}) == [FIXTURES["pc_sends"]["lamp_none"]]
+
+
+def test_lamp_set_passes_only_percentages(monkeypatch):
+    asked = []
+    monkeypatch.setattr(lamps, "read", lambda: ONE_LAMP)
+    monkeypatch.setattr(lamps, "apply", lambda one, **w: asked.append(w) or {"on": True, "brightness": 60, "temp": 0})
+    sent = handled(lamp.Lamp(), FIXTURES["app_sends"]["lamp_set"])
+    assert asked == [{"brightness": "60", "temp": "0"}]
+    assert sent[0]["brightness"] == 60 and "direct" not in sent[0]
+    for bad in ({"brightness": 101}, {"brightness": "+10"}, {"brightness": True}, {"on": 1}, {}):
+        assert handled(lamp.Lamp(), {"type": "set", **bad})[0]["code"] == "bad_request"
+    assert len(asked) == 1
+
+
+def test_lamp_changes_are_the_ones_of_the_contract():
+    for case in FIXTURES["lamp_changes"]:
+        ask = {k: v if k == "on" else str(v) for k, v in case["ask"].items()}
+        assert lamps.changes(case["dps"], **ask) == case["write"], case["name"]
+
+
+PLAYERS = "\n".join("\x1f".join(one) for one in (
+    ("brave.1", "brave", "Paused", "A page", ""), ("spotify", "spotify", "Playing", "Tema", "Banda"), ("x", "x", "Playing", "", "")))
+
+
+def test_sound_state_and_changes(monkeypatch):
+    calls = []
+    monkeypatch.setattr(sound.desktop, "run", fake_run({"wpctl get-volume": "Volume: 0.70\n", "playerctl -a": PLAYERS}, calls))
+    assert handled(sound.Sound(), FIXTURES["app_sends"]["sound_get"]) == [FIXTURES["pc_sends"]["sound_state"]]
+    handled(sound.Sound(), FIXTURES["app_sends"]["sound_volume"])
+    assert "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.70" in calls and "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0" in calls
+    handled(sound.Sound(), FIXTURES["app_sends"]["sound_mute"])
+    assert "wpctl set-mute @DEFAULT_AUDIO_SINK@ 1" in calls
+    handled(sound.Sound(), FIXTURES["app_sends"]["sound_player"])
+    assert "playerctl -p spotify play-pause" in calls
+    before = len(calls)
+    for bad in ({"type": "set", "volume": 150}, {"type": "set", "volume": True}, {"type": "player", "do": "open"}):
+        assert handled(sound.Sound(), bad)[0]["code"] == "bad_request"
+    assert len(calls) == before
+
+
+def test_sound_reads_what_the_tools_say(monkeypatch):
+    assert sound.parse_volume("Volume: 1.30 [MUTED]") == {"volume": 100, "muted": True}
+    assert sound.parse_volume("") == {}
+    assert sound.pick_player("No players found") is None
+    assert sound.pick_player(PLAYERS.splitlines()[0])[1] == {"title": "A page", "artist": "", "app": "Brave", "playing": False}
+    monkeypatch.setattr(sound.desktop, "run", fake_run({"wpctl get-volume": "Volume: 0.70"}, []))
+    assert handled(sound.Sound(), {"type": "get"}) == [FIXTURES["pc_sends"]["sound_quiet"]]
+
+
+ROUTE = '[{"dst":"1.1.1.1","dev":"enp5s0"}]'
+ADDR = """[{"ifname":"lo","address":"00:00:00:00:00:00","addr_info":[]},
+ {"ifname":"enp5s0","address":"aa:bb:cc:dd:ee:ff","addr_info":[{"family":"inet6"},{"family":"inet","broadcast":"192.168.0.255"}]}]"""
+
+
+def test_power_says_how_to_wake_it(tmp_path, monkeypatch):
+    found = power.parse_link(ROUTE, ADDR)
+    assert found == ("enp5s0", {"mac": "aa:bb:cc:dd:ee:ff", "broadcast": "192.168.0.255"})
+    assert power.parse_link("", ADDR) is None and power.parse_link(ROUTE, "[]") is None
+    flag = tmp_path / "enp5s0/device/power"
+    flag.mkdir(parents=True)
+    assert not power.wakes("enp5s0", tmp_path)
+    (flag / "wakeup").write_text("enabled\n")
+    assert power.wakes("enp5s0", tmp_path)
+    monkeypatch.setattr(power.desktop, "run", fake_run({"ip -j route": ROUTE, "ip -j addr": ADDR}, []))
+    monkeypatch.setattr(power, "wakes", lambda device: True)
+    assert handled(power.Power(), {"type": "get"}) == [FIXTURES["pc_sends"]["power_state"]]
+
+
+def test_power_runs_only_its_three_commands(monkeypatch):
+    calls = []
+    monkeypatch.setattr(power.desktop, "run", fake_run({"sh -c loginctl": "2\n"}, calls))
+    assert handled(power.Power(), FIXTURES["app_sends"]["power_do"]) == [FIXTURES["pc_sends"]["power_done"]]
+    handled(power.Power(), {"type": "do", "what": "off"})
+    assert calls[1:] == ["loginctl lock-session 2", "systemctl poweroff"]
+    assert handled(power.Power(), {"type": "do", "what": "rm -rf"})[0]["code"] == "bad_request"
+    assert len(calls) == 3
+
+
+# --- the microphone nobody listens to -----------------------------------------
+
+def test_heard_looks_only_at_our_microphone():
+    sources = "71\tother\tPipeWire\n84\tenlace-mic\tPipeWire"
+    assert mic.heard(sources, "9\t84\t33\tPipeWire")
+    assert not mic.heard(sources, "9\t71\t33\tPipeWire")
+    assert not mic.heard(sources, "") and not mic.heard("", "9\t84\t33")
+
+
+def test_mic_rests_wakes_and_turns_off(monkeypatch):
+    monkeypatch.setattr(mic, "PAUSE_SECONDS", 0.05)
+    monkeypatch.setattr(mic, "IDLE_SECONDS", 0.25)
+    monkeypatch.setattr(mic, "CHECK_SECONDS", 0.02)
+    listening = {"pactl list short sources": "84\tenlace-mic", "pactl list short source-outputs": "9\t84\t1"}
+    monkeypatch.setattr(mic.desktop, "run", fake_run(listening, []))
+
+    async def scenario():
+        one, session = mic.Mic(), FakeSession()
+        said = lambda: [m["type"] for m in session.sent]  # noqa: E731
+        one._events = lambda: asyncio.sleep(0)  # no announcements: it has to notice by itself
+        monkeypatch.setattr(one, "_change", lambda events, seconds: asyncio.sleep(min(seconds, 0.02)))
+        one.owner = session
+        one.watcher = asyncio.create_task(one._watch(session))
+        await asyncio.sleep(0.1)
+        assert said() == []
+        listening["pactl list short source-outputs"] = ""
+        await asyncio.sleep(0.12)
+        assert said() == ["pause"]
+        listening["pactl list short source-outputs"] = "9\t84\t1"
+        await asyncio.sleep(0.06)
+        assert said() == ["pause", "resume"]
+        listening["pactl list short source-outputs"] = ""
+        await asyncio.sleep(0.4)
+        assert said() == ["pause", "resume", "pause", "idle"] and one.owner is None
+        assert session.sent[1:] == [FIXTURES["pc_sends"][name] for name in ("mic_resume", "mic_pause", "mic_idle")]
+    asyncio.run(scenario())
+
+
+def test_an_announcement_wakes_the_watch_at_once():
+    async def scenario():
+        events = await asyncio.create_subprocess_exec(
+            "sh", "-c", "echo \"Event 'new' on client #5\"; sleep 0.1; echo \"Event 'new' on source-output #7\"; sleep 5",
+            stdout=asyncio.subprocess.PIPE)
+        before = time.time()
+        await mic.Mic._change(events, 3)
+        events.terminate()
+        assert 0.05 < time.time() - before < 1
+        before = time.time()
+        await mic.Mic._change(None, 0.05)
+        assert time.time() - before < 1
+    asyncio.run(scenario())

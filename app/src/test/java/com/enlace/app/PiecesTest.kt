@@ -1,0 +1,131 @@
+package com.enlace.app
+
+import android.content.Context
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import com.enlace.app.core.Home
+import com.enlace.app.core.Pc
+import com.enlace.app.core.Prefs
+import com.enlace.app.modules.actions.ActionsWidget
+import com.enlace.app.modules.lamp.Lamp
+import com.enlace.app.modules.lamp.LampState
+import com.enlace.app.modules.mic.MicService
+import com.enlace.app.modules.power.PowerModule
+import com.enlace.app.modules.sound.SoundModule
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** The small pieces that decide what is seen and what is sent. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class PiecesTest {
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+
+    @Test fun aDragSendsOnlyWhatFits() {
+        val sent = ArrayList<Int>()
+        val answers = ArrayList<() -> Unit>()
+        val latest = Latest<Int> { value, next -> sent.add(value); answers.add(next) }
+        for (i in 1..10) latest.ask(i)
+        assertEquals(listOf(1), sent)
+        answers.removeAt(0)()
+        assertEquals("the ones in between are old news", listOf(1, 10), sent)
+        assertFalse(latest.idle)
+        answers.removeAt(0)()
+        assertTrue(latest.idle)
+
+        latest.ask(11)
+        latest.reset()  // the screen left with one on its way
+        assertTrue(latest.idle)
+        latest.ask(12)
+        latest.ask(13)
+        answers.removeAt(0)()
+        assertEquals("the late answer does not let the next one through", listOf(1, 10, 11, 12), sent)
+        answers.removeAt(0)()
+        assertEquals(13, sent.last())
+    }
+
+    @Test fun theBarTakesDragsTouchesAndItsIcon() {
+        val levels = ArrayList<Int>()
+        var icon = 0
+        val bar = LevelBar(context, "Luz", 1, { levels.add(it) }, { icon++ })
+        FrameLayout(context).addView(bar)
+        bar.layout(0, 0, 1000, 46)
+        bar.show(60, true, "bulb")
+        fun touch(action: Int, x: Float) = bar.dispatchTouchEvent(MotionEvent.obtain(0, 0, action, x, 20f, 0))
+        touch(MotionEvent.ACTION_DOWN, 600f); touch(MotionEvent.ACTION_MOVE, 400f)
+        assertTrue(bar.dragging)
+        bar.show(60, true, "bulb")  // an answer to something older does not move it from under the finger
+        touch(MotionEvent.ACTION_MOVE, -50f); touch(MotionEvent.ACTION_UP, -50f)
+        assertEquals("never down to nothing", listOf(40, 1), levels)
+        touch(MotionEvent.ACTION_DOWN, 800f); touch(MotionEvent.ACTION_UP, 800f)
+        assertEquals(80, levels.last())
+        touch(MotionEvent.ACTION_DOWN, 10f); touch(MotionEvent.ACTION_UP, 10f)
+        assertEquals(1, icon)
+        assertEquals(3, levels.size)
+    }
+
+    @Test fun homeIsTheNetworkOfThePc() {
+        val here = byteArrayOf(192.toByte(), 168.toByte(), 0, 50)
+        assertTrue(Home.near(here, 24, "192.168.0.38"))
+        assertFalse(Home.near(here, 24, "192.168.1.38"))
+        assertTrue(Home.near(here, 16, "192.168.1.38"))
+        assertFalse(Home.near(here, 24, "arch.local"))
+    }
+
+    @Test fun theWakePacket() {
+        val packet = PowerModule.magic("aa:bb:cc:dd:ee:0f")!!
+        assertEquals(102, packet.size)
+        assertArrayEquals(ByteArray(6) { -1 }, packet.copyOf(6))
+        assertArrayEquals(byteArrayOf(0xaa.toByte(), 0xbb.toByte(), 0xcc.toByte(), 0xdd.toByte(), 0xee.toByte(), 0x0f), packet.copyOfRange(96, 102))
+        assertNull(PowerModule.magic("")); assertNull(PowerModule.magic("aa:bb"))
+    }
+
+    @Test fun loudnessGoesFromSilenceToAll() {
+        assertEquals(0f, MicService.loudness(ByteArray(1920), 1920), 0f)
+        val loud = ByteArray(1920) { if (it % 2 == 0) 0xFF.toByte() else 0x7F }
+        assertEquals(1f, MicService.loudness(loud, loud.size), 0f)
+        val soft = ByteArray(1920) { if (it % 4 == 1) 1 else 0 }  // about -45 dB: a voice far away
+        assertTrue(MicService.loudness(soft, soft.size) in 0.15f..0.5f)
+    }
+
+    @Test fun theClock() {
+        assertEquals("12:04", Strings.clock(724))
+        assertEquals("1:02:04", Strings.clock(3724))
+    }
+
+    @Test fun theWidgetLightsItsSteps() {
+        assertEquals(listOf(0, 1, 1, 3, 4, 5), listOf(0, 1, 15, 60, 70, 100).map(ActionsWidget::lit))
+        Lamp.remember(context, LampState(false, 60, 80))
+        SoundModule.remember(context, JSONObject("""{"volume":70,"muted":false}"""))
+        val holder = FrameLayout(context)
+        val view = ActionsWidget.views(context).apply(context, holder)
+        fun text(id: Int) = view.findViewById<android.widget.TextView>(id).text.toString()
+        assertEquals("no", text(R.id.light_value))
+        assertEquals(Strings.percent(70), text(R.id.sound_value))
+        assertEquals(View.VISIBLE, view.findViewById<View>(R.id.mic_off).visibility)
+        assertEquals(View.GONE, view.findViewById<View>(R.id.mic_on).visibility)
+        assertTrue(view.findViewById<View>(R.id.sound_5).hasOnClickListeners())
+    }
+
+    @Test fun unlinkingForgetsTheBulbAndThePcButNotWhoThisIs() {
+        val id = Prefs.deviceId(context)
+        Prefs.save(context, Pc("a", "arch", "192.168.0.38", 47800, "ff", "token"))
+        Lamp.learn(context, JSONObject("""{"id":"b","key":"k","ip":"192.168.0.50","version":3.5}"""))
+        assertTrue(Lamp.known(context))
+        Prefs.unlink(context)
+        assertFalse(Lamp.known(context))
+        assertNull(Prefs.pc(context))
+        assertEquals(id, Prefs.deviceId(context))
+    }
+}

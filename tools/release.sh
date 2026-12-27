@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the signed APK on this PC and publishes it as a GitHub Release, which
-# is what the installed app offers as an update (core/Updater.kt).
+# is what the installed app offers as an update (core/UpdateCard.java).
 #
 # The version is the number of commits on main: it only goes up, and Android
 # refuses to install a lower one over a higher one. The signing key never
@@ -23,7 +23,7 @@ if [ "${1:-}" != "--solo-apk" ]; then
 fi
 
 (cd pc && uv run pytest -q)
-gradle --no-daemon -q testDebugUnitTest assembleDebug -Pvcode="$VERSION" -Pvname="$VERSION"
+gradle -q testDebugUnitTest assembleDebug -Pvcode="$VERSION" -Pvname="$VERSION"
 tools/interop.sh
 
 APK=app/build/outputs/apk/debug/app-debug.apk

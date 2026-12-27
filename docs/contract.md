@@ -44,14 +44,31 @@ A device opens one connection per job (the screen, a share, the microphone strea
 
 | Module | Device sends | PC answers |
 |---|---|---|
-| `mic` | `start` `{format:"s16le", rate:48000\|44100\|16000, channels:1\|2}` | `started`, or error `unsupported_format` / `no_audio_server` |
+| `mic` | `start` `{format:"s16le", rate:48000\|44100\|16000, channels:1\|2, rests?:true}` | `started`, or error `unsupported_format` / `no_audio_server` |
 | | `audio` + body: raw PCM, any length | nothing (dropped if the PC falls behind) |
 | | `stop` | `stopped` |
+| | | on its own, only if `start` said `rests`: `pause` when no program is recording from it (the device stops capturing), `resume` the moment one does, `idle` after 30 minutes paused (the PC turned it off and so does the app) |
+| `lamp` | `get` | `state` `{name?, reachable?, on, brightness, temp, direct?:{id,key,ip,version}}`; only `reachable:false` if the bulb does not answer, nothing if there is none. `direct` is what the device needs to talk to the bulb with the PC off |
+| | `set` `{on?, brightness?, temp?}` (0–100) | `state` after the change |
+| `sound` | `get` | `state` `{volume, muted, player?:{title,artist,app,playing}}` |
+| | `set` `{volume}` (0–100, also unmutes) or `{muted}` | `state` after the change |
+| | `player` `{do:"play-pause"\|"next"\|"previous"}` | `state` after the change |
+| `power` | `get` | `state` `{mac, broadcast, wakes}`: how to turn this PC on, and if its card listens while off |
+| | `do` `{what:"lock"\|"restart"\|"off"}` | `done` `{what, ok}` |
 | `share` | `item` `{mime, name?, to:"clipboard"\|"downloads"}` + body | `done` `{result:"clipboard"\|"saved", name?}` |
-| `actions` | `list` | `list` `{actions:[{id,label,icon,group?}]}` (commands never leave the PC; `group` titles a row of the widget) |
+| `actions` | `list` | `list` `{actions:[{id,label,icon}]}` (commands never leave the PC) |
 | | `run` `{id}` | `ran` `{id, ok}` |
 | `inbox` | `list` | `list` `{items:[{id,name,mime,size,text}]}`: what `enlace send` queued, oldest first |
 | | `get` `{id}` | `item` `{id,name,mime,text}` + body, or error `not_found`. `text:true` is for the clipboard |
 | | `done` `{id}` | `removed` `{id}`: only now the PC deletes it (unclaimed items expire after 7 days) |
 
 Closing the connection ends whatever the device had running (the microphone).
+
+## The bulb, without the PC
+
+Not a message of this link: the app speaks to the bulb by itself (`modules/lamp/Bulb.kt`, Tuya protocol
+3.5 over TCP 6668) with what `direct` gave it. The fixtures hold frames made by the library the PC uses
+(`bulb`) and what each request writes (`lamp_changes`), so both sides leave the light the same.
+
+Turning the PC on is not one either: the app broadcasts the wake-on-LAN packet, six bytes `ff` and the
+`mac` sixteen times, to UDP port 9.

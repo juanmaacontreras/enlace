@@ -3,6 +3,7 @@ package com.enlace.app.core
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import org.json.JSONObject
 import java.util.UUID
 
 /** What the device remembers: who it is and which PC it is linked to. */
@@ -40,9 +41,23 @@ object Prefs {
             .apply()
     }
 
+    /** What a module remembers between openings: the bulb's way, how to wake the PC, the last levels. */
+    fun json(context: Context, key: String): JSONObject? =
+        prefs(context).getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    fun putJson(context: Context, key: String, value: JSONObject) =
+        prefs(context).edit().putString(key, value.toString()).apply()
+
+    /** What the PC could do the last time it answered: the screen draws itself before asking. */
+    fun modules(context: Context): Set<String> =
+        prefs(context).getStringSet("pc_modules", null) ?: Modules.names.toSet()
+
+    fun putModules(context: Context, names: Set<String>) =
+        prefs(context).edit().putStringSet("pc_modules", names).apply()
+
+    /** Forgets the PC and everything learned from it, except who this device is. */
     fun unlink(context: Context) {
-        prefs(context).edit()
-            .remove("pc_id").remove("pc_name").remove("pc_host").remove("pc_port")
-            .remove("pc_fp").remove("pc_token").apply()
+        val id = deviceId(context)
+        prefs(context).edit().clear().putString("device_id", id).apply()
     }
 }

@@ -7,12 +7,17 @@ import com.enlace.app.core.LinkException
 import com.enlace.app.core.Messages
 import com.enlace.app.core.PairUri
 import com.enlace.app.core.Protocol
+import com.enlace.app.modules.lamp.Bulb
+import com.enlace.app.modules.lamp.Lamp
+import com.enlace.app.modules.power.PowerModule
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * The app's real connection code against the real PC service, over real TLS.
@@ -21,8 +26,28 @@ import org.junit.Test
  */
 class LinkInteropTest {
     private val uri = System.getProperty("enlace.interop") ?: ""
-    private val modules = listOf("actions", "inbox", "mic", "share")
+    private val modules = listOf("actions", "inbox", "lamp", "mic", "power", "share", "sound")
     private val device = Device("interop-device", "Interop")
+
+    private fun contract(name: String) =
+        JSONObject(File("../contract/fixtures.json").readText()).getJSONObject("pc_sends").getJSONObject(name)
+
+    /** The real bulb, without the PC: reads it, and writes what it already had. tools/interop.sh --lamp */
+    @Test fun theBulbItself() {
+        val way = System.getProperty("enlace.interop.lamp").orEmpty().split("|")
+        assumeTrue(way.size == 2)
+        Bulb.connect(way[0], way[1]).use { bulb ->
+            val before = bulb.read()
+            assertTrue("no switch in $before", before.has("20"))
+            bulb.write(JSONObject().put("20", before.getBoolean("20")))
+            assertEquals(Lamp.describe(before), Lamp.describe(bulb.read()))
+        }
+        try {
+            Bulb.connect(way[0], "0123456789abcdef").close()
+            fail("the bulb took another key")
+        } catch (expected: java.io.IOException) {
+        }
+    }
 
     @Test fun pairThenUseEveryModule() {
         assumeTrue(uri.isNotEmpty())
@@ -98,6 +123,15 @@ class LinkInteropTest {
             }
             assertEquals(0, link.request(Messages.inboxList()).header.getJSONArray("items").length())
 
+            // lamp, sound, power: only asking, so that nothing changes on the PC. Its test settings have no bulb.
+            assertTrue(contract("lamp_none").similar(link.request(Messages.lampGet()).header))
+            assertEquals("state", link.request(Messages.soundGet()).type)
+            assertEquals("bad_request", link.request(Messages.soundVolume(101)).header.getString("code"))
+            val power = link.request(Messages.powerGet())
+            assertEquals("state", power.type)
+            assertNotNull(PowerModule.magic(power.header.getString("mac")))
+            assertEquals("bad_request", link.request(Messages.powerDo("explode")).header.getString("code"))
+
             // mic: the PC accepts the stream the service sends (needs PipeWire).
             if (System.getProperty("enlace.interop.mic") == "1") {
                 assertEquals("started", link.request(Messages.micStart(48000, 1)).type)
@@ -111,6 +145,13 @@ class LinkInteropTest {
                     link.sendRaw(head, frame, frame.size)
                     Thread.sleep(20)
                 }
+                // Nobody records here: it tells the device to rest, and to go on when a program does.
+                assertEquals("pause", link.read().type)
+                val recorder = ProcessBuilder("pw-record", "--target", "enlace-mic", "/dev/null").start()
+                val asked = System.nanoTime()
+                assertEquals("resume", link.read().type)
+                println("resumed after " + (System.nanoTime() - asked) / 1_000_000 + " ms")
+                recorder.destroy()
                 assertEquals("stopped", link.request(Messages.micStop()).type)
             }
         }

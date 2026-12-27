@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a long press on the app's icon offers. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="mic"
+        android:icon="@drawable/shortcut_mic"
+        android:shortcutShortLabel="@string/mic_shortcut">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.enlace.app.modules.mic.MicStartActivity"
+            android:targetPackage="com.enlace.app" />
+    </shortcut>
+</shortcuts>

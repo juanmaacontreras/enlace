@@ -1,8 +1,8 @@
 # Enlace
 
 Links an Android phone and tablet to a Linux PC on the same Wi-Fi: use the device as the PC's
-microphone, share text, images and files into the PC's clipboard, and run PC commands from
-buttons in the app. No accounts, no cloud.
+microphone, set its volume and a Tuya Wi-Fi lamp, turn it on and off, share text, images and files
+into its clipboard, and run its commands from buttons. No accounts, no cloud.
 
 - `pc/` — the service (`enlace serve`, `enlace pair`, `enlace devices`, `enlace unpair`).
 - `app/` — the Android app.
