@@ -1,0 +1,15 @@
+{
+  "about": "What Enlace tells Inicio about the microphone and lets it touch. The same file is in both repos (contract/) and both test it.",
+  "authority": "com.enlace.app.inicio",
+  "caller": {"package": "com.inicio.app", "sha256": "7027921c60efc169eac7673c8196bf547a54456377b95f84784c34bd39c8f782"},
+  "methods": {
+    "state": "Bundle with the string 'state', one of 'states'",
+    "toggle": "Bundle with the PendingIntent 'touch': turns the microphone on or off when it is sent"
+  },
+  "changed": {"broadcast": "com.inicio.app.CHANGED", "extra": "from", "value": "com.enlace.app.inicio"},
+  "states": {
+    "OFF": {"mic": "off"},
+    "CONNECTING": {"mic": "connecting"},
+    "ON": {"mic": "on"}
+  }
+}

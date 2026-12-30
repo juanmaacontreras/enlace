@@ -18,6 +18,7 @@ exception: `enlace lamp link` logs in to Smart Life once for the bulbs' keys).
 - **Two halves, one contract.** `pc/` (Python, asyncio, `uv`) is the service; `app/` (Kotlin,
   views built in code, no Compose) is the Android app. They only share `docs/contract.md` and
   `contract/fixtures.json`, which both test suites run. Change the wire format there first.
+  `contract/inicio.json` is another one: what `MicProvider` tells his home screen (`~/projects/inicio`), same file there.
 - **Core + modules.** The core (pairing, discovery, pinned TLS, frame routing) knows nothing
   about features. A feature is one file in `pc/src/enlace/modules/` plus one package in
   `app/.../modules/`. Read `docs/modules.md` before adding one. PC-only ideas are usually just
