@@ -16,6 +16,10 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <queries>
+        <package android:name="com.inicio.app" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -68,6 +72,11 @@
             android:launchMode="singleTop"
             android:taskAffinity=""
             android:theme="@style/Theme.Enlace.Invisible" />
+        <!-- For his home screen only: it checks who asks (contract/inicio.json). -->
+        <provider
+            android:name=".modules.mic.MicProvider"
+            android:authorities="${applicationId}.inicio"
+            android:exported="true" />
 
         <!-- module: share -->
         <activity

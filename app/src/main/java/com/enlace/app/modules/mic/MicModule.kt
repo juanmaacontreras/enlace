@@ -52,6 +52,7 @@ object MicModule : Module {
     /** Called on the main thread whenever [MicService.state] changes. */
     fun show(context: Context) {
         ActionsWidget.redraw(context)
+        MicProvider.changed(context)
         val screen = activity
         // It went off with the PC away: its card leaves.
         if (screen != null && hero != null && !screen.online && MicService.state == MicService.State.OFF) screen.render() else draw()
